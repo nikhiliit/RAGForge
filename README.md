@@ -115,6 +115,10 @@ Keep this running in terminal 1:
 ```bash
 conda activate rag_vllm
 ./scripts/vllm_embedding_server.sh
+VLLM_EMBEDDING_MAX_MODEL_LEN=8192 \
+VLLM_EMBEDDING_GPU_MEMORY_UTILIZATION=0.15 \
+./scripts/vllm_embedding_server.sh
+
 ```
 
 This serves `Qwen/Qwen3-VL-Embedding-2B` on port `8001`.
@@ -287,6 +291,39 @@ CUDA_VISIBLE_DEVICES=1 ./scripts/vllm_generation_server.sh
 
 Both models generally cannot run together on a single 8 GB GPU. Use separate
 GPUs, remote endpoints, or a compatible quantized Qwen3-14B checkpoint.
+
+### Running both servers from a single terminal
+
+If only one terminal is available, use `scripts/vllm_manage.sh` to launch the
+embedding server, the generation server, or both as background processes
+instead of opening a new terminal for each. Both servers share the
+`rag_vllm` environment:
+
+```bash
+conda activate rag_vllm
+
+# embedding server only, backgrounded
+VLLM_EMBEDDING_MAX_MODEL_LEN=8192 VLLM_EMBEDDING_GPU_MEMORY_UTILIZATION=0.15 \
+  ./scripts/vllm_manage.sh embedding
+
+# both servers, backgrounded
+VLLM_EMBEDDING_MAX_MODEL_LEN=8192 VLLM_EMBEDDING_GPU_MEMORY_UTILIZATION=0.15 \
+VLLM_LLM_GPU_MEMORY_UTILIZATION=0.75 \
+  ./scripts/vllm_manage.sh both
+
+# check what is running
+./scripts/vllm_manage.sh status
+
+# stop every vLLM server and worker process started this way
+./scripts/vllm_manage.sh stop
+```
+
+Logs are written to `.vllm_logs/embedding.log` and `.vllm_logs/generation.log`;
+PIDs are tracked in `.vllm_pids/`. `stop` also sweeps any stray `vllm serve`
+worker processes, so it reliably stops both servers even if a server spawned
+extra engine-core subprocesses. Once the servers are backgrounded, the same
+terminal is free to `conda activate agentic_ai` and run ingestion/ablation
+commands.
 
 ## Module examples
 
