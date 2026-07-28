@@ -1,0 +1,27 @@
+services:
+  postgres:
+    image: pgvector/pgvector:pg16
+    environment:
+      POSTGRES_DB: ragforge
+      POSTGRES_USER: ragforge
+      POSTGRES_PASSWORD: ragforge-local
+    ports:
+      - "5432:5432"
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ragforge -d ragforge"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+    volumes:
+      - ragforge_postgres:/var/lib/postgresql/data
+
+  chroma:
+    image: chromadb/chroma:1.0.20
+    ports:
+      - "8002:8000"
+    volumes:
+      - ragforge_chroma:/data
+
+volumes:
+  ragforge_postgres:
+  ragforge_chroma:

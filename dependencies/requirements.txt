@@ -1,0 +1,6 @@
+# Complete development/application stack. Install a narrower requirements-*.txt
+# file when only one backend or capability is needed.
+-r core.txt
+-r ingestion.txt
+-r storage.txt
+-r local.txt

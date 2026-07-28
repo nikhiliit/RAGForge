@@ -1,0 +1,4 @@
+langchain-huggingface>=0.2,<2
+sentence-transformers>=3,<6
+transformers>=4.57,<6
+qwen-vl-utils>=0.0.14,<1

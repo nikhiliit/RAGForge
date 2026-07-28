@@ -1,0 +1,30 @@
+# Direct dependency versions used for the 128-test Python 3.11 validation run.
+# Transitive packages remain resolver-managed; regenerate a fully transitive
+# deployment lock with pip-compile for the target CPU/CUDA platform.
+unstructured==0.23.1
+unstructured-inference==1.6.13
+pdf2image==1.17.0
+pdfminer.six==20260107
+pytesseract==0.3.13
+pillow==12.2.0
+openpyxl==3.1.5
+filetype==1.2.0
+langchain==1.3.9
+langchain-core==1.4.7
+langchain-openai==1.3.2
+langchain-classic==1.0.8
+langchain-community==0.4.2
+httpx==0.28.1
+SQLAlchemy==2.0.50
+psycopg==3.3.4
+langchain-postgres==0.0.17
+rank-bm25==0.2.2
+chromadb==1.5.9
+langchain-chroma==1.1.0
+langchain-neo4j==0.10.0
+neo4j==6.2.0
+langchain-cohere==0.6.0
+langchain-huggingface==1.2.2
+sentence-transformers==5.5.1
+transformers==5.12.0
+python-dotenv==1.2.2

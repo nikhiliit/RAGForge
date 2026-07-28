@@ -1,0 +1,11 @@
+config/env/app.env
+config/env/keys.env
+.agents/
+.codex/
+.venv/
+.pytest_cache/
+__pycache__/
+*.py[cod]
+*.sqlite3
+*.jsonl
+data/

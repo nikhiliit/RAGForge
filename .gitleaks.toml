@@ -1,0 +1,8 @@
+title = "RAGForge secret scanning"
+
+[extend]
+useDefault = true
+
+[[allowlists]]
+description = "Documented local vLLM placeholder"
+regexes = ['''api_key="EMPTY"''']
