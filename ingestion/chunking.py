@@ -9,16 +9,17 @@ import hashlib
 import logging
 import mimetypes
 from dataclasses import dataclass
-from typing import Any
 from pathlib import Path
+from typing import Any
 
 from langchain_core.documents import Document
 from unstructured.chunking.title import chunk_by_title
 
-from settings import IngestionSettings
 from ingestion.builders.text import split_text_content
+from settings import IngestionSettings
 
 logger = logging.getLogger(__name__)
+
 
 @dataclass
 class _ExtractedChunk:

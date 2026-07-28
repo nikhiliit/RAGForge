@@ -5,7 +5,7 @@ from dataclasses import dataclass, field
 from enum import StrEnum
 from typing import Any
 
-from contracts import GenerationResult
+from contracts import FrozenMapping, GenerationResult, UsageMetrics
 
 
 class QueryStrategy(StrEnum):
@@ -55,6 +55,9 @@ class QueryPlan:
     merge_method: MergeMethod
     attributes: Mapping[str, Any] = field(default_factory=dict)
 
+    def __post_init__(self) -> None:
+        object.__setattr__(self, "attributes", FrozenMapping(self.attributes))
+
 
 @dataclass(frozen=True)
 class RetrievedDocumentTrace:
@@ -65,6 +68,9 @@ class RetrievedDocumentTrace:
     page_number: int | None = None
     relevance_score: float | None = None
     metadata: Mapping[str, Any] = field(default_factory=dict)
+
+    def __post_init__(self) -> None:
+        object.__setattr__(self, "metadata", FrozenMapping(self.metadata))
 
 
 @dataclass(frozen=True)
@@ -88,3 +94,4 @@ class PipelineRunResult:
     error: str | None = None
     query_latency_seconds: float = 0.0
     generation_latency_seconds: float = 0.0
+    usage: UsageMetrics = field(default_factory=UsageMetrics)

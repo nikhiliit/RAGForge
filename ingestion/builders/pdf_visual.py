@@ -12,9 +12,7 @@ from ingestion.storage.artifacts import store_binary_artifact, store_text_artifa
 logger = logging.getLogger(__name__)
 
 TABLE_KIND = DocumentKind("pdf_table", "table", "pdf_table", "table_html")
-OCR_KIND = DocumentKind(
-    "pdf_image_ocr", "text", "pdf_embedded_image", "ocr_text"
-)
+OCR_KIND = DocumentKind("pdf_image_ocr", "text", "pdf_embedded_image", "ocr_text")
 
 
 def pdf_visual_documents(chunks, metadata):
@@ -35,8 +33,13 @@ def pdf_visual_documents(chunks, metadata):
             if element_key in seen_elements:
                 continue
             seen_elements.add(element_key)
-            child_metadata = {**metadata, "parent_source_id": metadata["source_id"], "chunk_index": chunk_index,
-                              "page_number": page_number, "visual_index": visual_index}
+            child_metadata = {
+                **metadata,
+                "parent_source_id": metadata["source_id"],
+                "chunk_index": chunk_index,
+                "page_number": page_number,
+                "visual_index": visual_index,
+            }
             if type(element).__name__ == "Table":
                 table_html = getattr(element_metadata, "text_as_html", None)
                 if table_html:
@@ -63,6 +66,7 @@ def pdf_visual_documents(chunks, metadata):
                 try:
                     import pytesseract
                     from PIL import Image
+
                     ocr_text = pytesseract.image_to_string(Image.open(BytesIO(image_bytes))).strip()
                 except Exception as exc:
                     logger.warning("PDF image OCR failed on page %s: %s", page_number, exc)
@@ -71,9 +75,16 @@ def pdf_visual_documents(chunks, metadata):
                     documents.append(
                         create_document(ocr_text, OCR_KIND, {**child_metadata, **artifact})
                     )
-                visual = visual_description_from_bytes(image_bytes, "image/png",
-                                                       {**child_metadata, "content_type": "pdf_visual",
-                                                        "artifact_kind": "pdf_embedded_image", **artifact})
+                visual = visual_description_from_bytes(
+                    image_bytes,
+                    "image/png",
+                    {
+                        **child_metadata,
+                        "content_type": "pdf_visual",
+                        "artifact_kind": "pdf_embedded_image",
+                        **artifact,
+                    },
+                )
                 if visual:
                     documents.append(visual)
                 visual_index += 1

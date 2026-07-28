@@ -15,6 +15,7 @@ from orchestration.contracts import (
     RetrievedDocumentTrace,
     SearchMethod,
 )
+from rag_types.retrieval import retrieve_all
 from retrieval.fusion import document_key, reciprocal_rank_fusion
 from retrieval.hybrid import get_hybrid_retriever
 from retrieval.rerank import rerank
@@ -55,7 +56,9 @@ class RetrievalPipeline:
     ) -> tuple[list[Document], RetrievalTrace]:
         started = perf_counter()
         retriever = self._retriever()
-        ranked_lists = [list(retriever.invoke(query)) for query in plan.retrieval_queries]
+        ranked_lists = [
+            list(documents) for documents in retrieve_all(retriever, plan.retrieval_queries)
+        ]
         documents = self._merge(ranked_lists, plan.merge_method)
         documents = documents[: self.options.candidate_k]
 

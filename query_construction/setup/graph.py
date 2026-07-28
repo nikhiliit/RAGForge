@@ -13,22 +13,37 @@ from neo4j import GraphDatabase
 
 from settings import load_environment
 
-load_environment()
 logger = logging.getLogger(__name__)
 
 MOVIES = [
     {"title": "The Matrix", "released": 1999, "tagline": "Welcome to the Real World"},
     {"title": "The Matrix Reloaded", "released": 2003, "tagline": "Free your mind"},
-    {"title": "The Matrix Revolutions", "released": 2003, "tagline": "Everything that has a beginning has an end"},
+    {
+        "title": "The Matrix Revolutions",
+        "released": 2003,
+        "tagline": "Everything that has a beginning has an end",
+    },
     {"title": "Forrest Gump", "released": 1994, "tagline": "Life is like a box of chocolates"},
-    {"title": "Cast Away", "released": 2000, "tagline": "At the edge of the world, his journey begins"},
+    {
+        "title": "Cast Away",
+        "released": 2000,
+        "tagline": "At the edge of the world, his journey begins",
+    },
     {"title": "Apollo 13", "released": 1995, "tagline": "Houston, we have a problem"},
     {"title": "A Few Good Men", "released": 1992, "tagline": "You can't handle the truth"},
     {"title": "Top Gun", "released": 1986, "tagline": "I feel the need, the need for speed"},
     {"title": "Jerry Maguire", "released": 1996, "tagline": "Show me the money"},
-    {"title": "Sleepless in Seattle", "released": 1993, "tagline": "What if someone you never met was the perfect match?"},
+    {
+        "title": "Sleepless in Seattle",
+        "released": 1993,
+        "tagline": "What if someone you never met was the perfect match?",
+    },
     {"title": "You've Got Mail", "released": 1998, "tagline": "At odds in life... in love on-line"},
-    {"title": "When Harry Met Sally", "released": 1989, "tagline": "Can two friends sleep together and still love each other in the morning?"},
+    {
+        "title": "When Harry Met Sally",
+        "released": 1989,
+        "tagline": "Can two friends sleep together and still love each other in the morning?",
+    },
     {"title": "Unforgiven", "released": 1992, "tagline": "It's a hell of a thing, killing a man"},
     {"title": "The Green Mile", "released": 1999, "tagline": "Walk a mile you'll never forget"},
     {"title": "Speed", "released": 1994, "tagline": "Get ready for rush hour"},
@@ -127,8 +142,12 @@ DIRECTED = [
 
 
 def create_constraints(session):
-    session.run("CREATE CONSTRAINT movie_title IF NOT EXISTS FOR (m:Movie) REQUIRE m.title IS UNIQUE")
-    session.run("CREATE CONSTRAINT person_name IF NOT EXISTS FOR (p:Person) REQUIRE p.name IS UNIQUE")
+    session.run(
+        "CREATE CONSTRAINT movie_title IF NOT EXISTS FOR (m:Movie) REQUIRE m.title IS UNIQUE"
+    )
+    session.run(
+        "CREATE CONSTRAINT person_name IF NOT EXISTS FOR (p:Person) REQUIRE p.name IS UNIQUE"
+    )
 
 
 def seed_movies(session):
@@ -142,9 +161,7 @@ def seed_movies(session):
 
 def seed_people(session):
     session.run(
-        "UNWIND $people AS person "
-        "MERGE (p:Person {name: person.name}) "
-        "SET p.born = person.born",
+        "UNWIND $people AS person MERGE (p:Person {name: person.name}) SET p.born = person.born",
         people=PEOPLE,
     )
 
@@ -171,6 +188,7 @@ def seed_directed(session):
 
 
 def main():
+    load_environment()
     driver = GraphDatabase.driver(
         os.environ["NEO4J_URI"],
         auth=(os.environ["NEO4J_USERNAME"], os.environ["NEO4J_PASSWORD"]),

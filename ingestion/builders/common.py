@@ -1,10 +1,12 @@
 """Shared document construction."""
 
+from collections.abc import Mapping
 from dataclasses import dataclass
-from typing import Any, Mapping
+from typing import Any
+
+from langchain_core.documents import Document
 
 from exceptions import IngestionError
-from langchain_core.documents import Document
 
 
 @dataclass(frozen=True)

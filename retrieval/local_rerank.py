@@ -49,9 +49,15 @@ class ScoredCrossEncoderReranker:
 
     def compress_documents(self, documents, query, callbacks=None):
         scores = self.model.score([(query, document.page_content) for document in documents])
-        ranked = sorted(zip(documents, scores), key=lambda pair: pair[1], reverse=True)
+        ranked = sorted(
+            zip(documents, scores, strict=True),
+            key=lambda pair: pair[1],
+            reverse=True,
+        )
         return [
-            document.model_copy(update={"metadata": {**document.metadata, "relevance_score": float(score)}})
+            document.model_copy(
+                update={"metadata": {**document.metadata, "relevance_score": float(score)}}
+            )
             for document, score in ranked[: self.top_n]
         ]
 

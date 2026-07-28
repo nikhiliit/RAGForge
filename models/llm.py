@@ -1,4 +1,5 @@
 import logging
+from typing import Any, cast
 
 from langchain_openai import ChatOpenAI
 
@@ -37,7 +38,11 @@ def get_llm(model_name=None, profile=None, role="generation"):
         )
 
     if backend == "vllm":
-        base_url = runtime.judge_base_url if role == "judge" and runtime.judge_base_url else runtime.llm_base_url
+        base_url = (
+            runtime.judge_base_url
+            if role == "judge" and runtime.judge_base_url
+            else runtime.llm_base_url
+        )
         if not base_url:
             raise ConfigurationError("vLLM profile requires a base URL")
         logger.info("Using vLLM %s model %s", role, selected_model)
@@ -46,7 +51,7 @@ def get_llm(model_name=None, profile=None, role="generation"):
             temperature=0,
             timeout=timeout,
             base_url=base_url,
-            api_key="EMPTY",
+            api_key=cast(Any, "EMPTY"),
             max_retries=AppSettings.from_env().request_max_retries,
             extra_body={"chat_template_kwargs": {"enable_thinking": False}},
         )

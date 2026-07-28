@@ -101,9 +101,7 @@ class HotpotQaEndpoint:
             raise ValueError("HotpotQA dataset must be a JSON array")
         rows = sorted(
             data,
-            key=lambda row: hashlib.sha256(
-                f"{self.seed}:{row['_id']}".encode()
-            ).hexdigest(),
+            key=lambda row: hashlib.sha256(f"{self.seed}:{row['_id']}".encode()).hexdigest(),
         )
         return rows if self.limit is None else rows[: self.limit]
 
@@ -164,9 +162,7 @@ def _example(row: dict[str, Any]) -> EvaluationExample:
         title = str(title)
         sentences = context.get(title)
         if sentences is None or not 0 <= int(sentence_index) < len(sentences):
-            raise ValueError(
-                f"Invalid supporting fact for {row['_id']}: {title}/{sentence_index}"
-            )
+            raise ValueError(f"Invalid supporting fact for {row['_id']}: {title}/{sentence_index}")
         evidence.append(
             EvidenceReference(
                 document_id=title,

@@ -13,7 +13,6 @@ from settings import IngestionSettings
 ARTIFACT_STORE = Path("data/artifacts")
 
 
-
 def _artifact_id(source_id, artifact_kind, content_sha256):
     value = f"{source_id}:{artifact_kind}:{content_sha256}"
     return hashlib.sha256(value.encode("utf-8")).hexdigest()

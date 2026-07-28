@@ -4,6 +4,7 @@ import os
 
 from langchain_core.messages import HumanMessage
 
+from generation.security import redact_secrets
 from prompting import get_prompt
 
 # Compatibility alias for callers importing the original constant.
@@ -21,8 +22,8 @@ def format_documents(documents):
     for index, document in enumerate(documents, 1):
         source = os.path.basename(document.metadata.get("source", "unknown"))
         blocks.append(
-            f"<retrieved_document index=\"{index}\" source=\"{source}\">\n"
-            f"{document.page_content}\n"
+            f'<retrieved_document index="{index}" source="{source}">\n'
+            f"{redact_secrets(document.page_content)}\n"
             "</retrieved_document>"
         )
     return "\n\n---\n\n".join(blocks)

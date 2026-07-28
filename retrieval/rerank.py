@@ -18,6 +18,8 @@ from langchain_cohere import CohereRerank
 
 from exceptions import ConfigurationError, UnsupportedBackendError
 from settings import AppSettings, RerankSettings
+from usage import record_reranker
+
 DEFAULT_COHERE_MODEL = "rerank-v3.5"
 
 
@@ -28,7 +30,9 @@ def _cohere_reranker(top_n, model):
 
 
 def _local_reranker(top_n, model):
-    from retrieval.local_rerank import DEFAULT_MODEL, get_reranker as get_local_reranker
+    from retrieval.local_rerank import DEFAULT_MODEL
+    from retrieval.local_rerank import get_reranker as get_local_reranker
+
     return get_local_reranker(top_n=top_n, model=model or DEFAULT_MODEL)
 
 
@@ -45,4 +49,5 @@ def get_reranker(top_n=10, model=None, backend=None):
 
 def rerank(documents, query, top_n=10, model=None, backend=None):
     reranker = get_reranker(top_n=top_n, model=model, backend=backend)
+    record_reranker()
     return reranker.compress_documents(documents=documents, query=query)

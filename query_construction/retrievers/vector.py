@@ -30,9 +30,7 @@ def ask(
     """Embed a question and search the configured vector store."""
     embedding_model = embedding_model or get_embedding_model()
     query_vector = construct_query_vector(question, embedding_model)
-    vectorstore = vectorstore or get_vectorstore(
-        collection_name, embedding_model=embedding_model
-    )
+    vectorstore = vectorstore or get_vectorstore(collection_name, embedding_model=embedding_model)
 
     if search_type == "mmr":
         documents = vectorstore.max_marginal_relevance_search_by_vector(
@@ -40,9 +38,7 @@ def ask(
         )
     elif score_threshold is not None:
         scored = vectorstore.similarity_search_with_score_by_vector(query_vector, k=k)
-        documents = [
-            document for document, score in scored if score <= score_threshold
-        ]
+        documents = [document for document, score in scored if score <= score_threshold]
     else:
         documents = vectorstore.similarity_search_by_vector(query_vector, k=k)
 

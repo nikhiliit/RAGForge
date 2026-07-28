@@ -33,14 +33,8 @@ class FinanceBenchEndpoint:
             return self._manifest
         rows = self._read_rows(self.questions_path)
         examples = tuple(self._example(row) for row in rows)
-        document_ids = {
-            document_id
-            for example in examples
-            for document_id in example.document_ids
-        }
-        documents = tuple(
-            self._document(document_id) for document_id in sorted(document_ids)
-        )
+        document_ids = {document_id for example in examples for document_id in example.document_ids}
+        documents = tuple(self._document(document_id) for document_id in sorted(document_ids))
         self._manifest = DatasetManifest(
             dataset_id="financebench",
             version=self.version,
@@ -51,9 +45,7 @@ class FinanceBenchEndpoint:
 
     def _document(self, document_id: str) -> SourceDocument:
         filename = (
-            document_id
-            if Path(document_id).suffix.casefold() == ".pdf"
-            else f"{document_id}.pdf"
+            document_id if Path(document_id).suffix.casefold() == ".pdf" else f"{document_id}.pdf"
         )
         return SourceDocument(
             document_id=document_id,
@@ -70,9 +62,7 @@ class FinanceBenchEndpoint:
         evidence = tuple(
             EvidenceReference(
                 document_id=str(
-                    item.get("evidence_doc_name")
-                    or item.get("doc_name")
-                    or row["doc_name"]
+                    item.get("evidence_doc_name") or item.get("doc_name") or row["doc_name"]
                 ),
                 text=item.get("evidence_text") or item.get("text"),
                 page_number=FinanceBenchEndpoint._page_number(
@@ -83,17 +73,11 @@ class FinanceBenchEndpoint:
         )
         primary_document = str(row["doc_name"])
         document_ids = tuple(
-            dict.fromkeys(
-                (primary_document, *(item.document_id for item in evidence))
-            )
+            dict.fromkeys((primary_document, *(item.document_id for item in evidence)))
         )
         answer = str(row.get("answer") or "")
         return EvaluationExample(
-            example_id=str(
-                row.get("financebench_id")
-                or row.get("question_id")
-                or row["question"]
-            ),
+            example_id=str(row.get("financebench_id") or row.get("question_id") or row["question"]),
             question=str(row["question"]),
             answers=(answer,) if answer else (),
             evidence=evidence,

@@ -1,19 +1,24 @@
 """Retrieve with the original and a broader question."""
 
 import logging
-from rag_types.retrieval import retrieve_all
+from typing import Any
+
+from contracts import InvokableModel, Retriever
 from prompting import get_prompt
+from rag_types.retrieval import retrieve_all
+from usage import record_model_response
 
 logger = logging.getLogger(__name__)
-STEP_BACK_PROMPT = get_prompt("step_back").user_template
 
 
-def generate_step_back_question(question, llm):
+def generate_step_back_question(question: str, llm: InvokableModel) -> str:
     prompt = get_prompt("step_back").render_user(question=question)
-    return llm.invoke(prompt).content.strip()
+    response = llm.invoke(prompt)
+    record_model_response(response)
+    return response.content.strip()
 
 
-def run(question, llm, retriever):
+def run(question: str, llm: InvokableModel, retriever: Retriever) -> dict[str, Any]:
     step_back_question = generate_step_back_question(question, llm)
     if not step_back_question:
         logger.warning("Step-back returned empty text; using the original question")

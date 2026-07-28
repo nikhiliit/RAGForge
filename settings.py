@@ -21,7 +21,8 @@ def load_environment() -> None:
     load_dotenv(ENVIRONMENT_DIRECTORY / "keys.env")
 
 
-def _integer(name: str, default: int) -> int:
+def integer(name: str, default: int) -> int:
+    """Read an integer setting."""
     try:
         return int(os.getenv(name, str(default)))
     except ValueError as exc:
@@ -73,7 +74,7 @@ class AppSettings:
 
     @classmethod
     def from_env(cls) -> "AppSettings":
-        max_retries = _integer("RAG_REQUEST_MAX_RETRIES", 3)
+        max_retries = integer("RAG_REQUEST_MAX_RETRIES", 3)
         backoff = _float("RAG_REQUEST_RETRY_BACKOFF_SECONDS", 0.5)
         timeout = _float("LLM_REQUEST_TIMEOUT_SECONDS", 120)
         if max_retries < 0:
@@ -121,45 +122,32 @@ class IngestionSettings:
     def from_env(cls) -> "IngestionSettings":
         chunking_strategy = os.getenv("CHUNKING_STRATEGY", "simple").lower()
         if chunking_strategy not in {"simple", "recursive", "semantic"}:
-            raise ConfigurationError(
-                "CHUNKING_STRATEGY must be simple, recursive, or semantic"
-            )
+            raise ConfigurationError("CHUNKING_STRATEGY must be simple, recursive, or semantic")
         semantic_percentile = _float("SEMANTIC_BREAKPOINT_PERCENTILE", 90)
         if not 0 <= semantic_percentile <= 100:
-            raise ConfigurationError(
-                "SEMANTIC_BREAKPOINT_PERCENTILE must be between 0 and 100"
-            )
-        max_characters = _integer("CHUNK_MAX_CHARACTERS", 3000)
-        overlap = _integer("CHUNK_OVERLAP_CHARS", 200)
+            raise ConfigurationError("SEMANTIC_BREAKPOINT_PERCENTILE must be between 0 and 100")
+        max_characters = integer("CHUNK_MAX_CHARACTERS", 3000)
+        overlap = integer("CHUNK_OVERLAP_CHARS", 200)
         if max_characters <= 0:
             raise ConfigurationError("CHUNK_MAX_CHARACTERS must be greater than zero")
         if not 0 <= overlap < max_characters:
             raise ConfigurationError(
-                "CHUNK_OVERLAP_CHARS must be non-negative and smaller than "
-                "CHUNK_MAX_CHARACTERS"
+                "CHUNK_OVERLAP_CHARS must be non-negative and smaller than CHUNK_MAX_CHARACTERS"
             )
         numeric_limits = {
-            "RAG_MAX_FILE_BYTES": _integer("RAG_MAX_FILE_BYTES", 100 * 1024 * 1024),
-            "RAG_MAX_ARCHIVE_FILES": _integer("RAG_MAX_ARCHIVE_FILES", 1_000),
-            "RAG_MAX_ARCHIVE_BYTES": _integer(
-                "RAG_MAX_ARCHIVE_BYTES", 500 * 1024 * 1024
-            ),
-            "RAG_MAX_DEPTH": _integer("RAG_MAX_DEPTH", 3),
-            "RAG_MAX_EMAIL_ATTACHMENTS": _integer("RAG_MAX_EMAIL_ATTACHMENTS", 50),
-            "RAG_MAX_EMAIL_ATTACHMENT_BYTES": _integer(
+            "RAG_MAX_FILE_BYTES": integer("RAG_MAX_FILE_BYTES", 100 * 1024 * 1024),
+            "RAG_MAX_ARCHIVE_FILES": integer("RAG_MAX_ARCHIVE_FILES", 1_000),
+            "RAG_MAX_ARCHIVE_BYTES": integer("RAG_MAX_ARCHIVE_BYTES", 500 * 1024 * 1024),
+            "RAG_MAX_DEPTH": integer("RAG_MAX_DEPTH", 3),
+            "RAG_MAX_EMAIL_ATTACHMENTS": integer("RAG_MAX_EMAIL_ATTACHMENTS", 50),
+            "RAG_MAX_EMAIL_ATTACHMENT_BYTES": integer(
                 "RAG_MAX_EMAIL_ATTACHMENT_BYTES", 200 * 1024 * 1024
             ),
-            "RAG_VIDEO_FRAME_INTERVAL_SECONDS": _integer(
-                "RAG_VIDEO_FRAME_INTERVAL_SECONDS", 30
-            ),
-            "SEMANTIC_EMBEDDING_BATCH_SIZE": _integer(
-                "SEMANTIC_EMBEDDING_BATCH_SIZE", 64
-            ),
-            "RAG_INGESTION_WORKERS": _integer("RAG_INGESTION_WORKERS", 1),
-            "RAG_PARSER_TIMEOUT_SECONDS": _integer(
-                "RAG_PARSER_TIMEOUT_SECONDS", 300
-            ),
-            "RAG_PARSER_MEMORY_MB": _integer("RAG_PARSER_MEMORY_MB", 2048),
+            "RAG_VIDEO_FRAME_INTERVAL_SECONDS": integer("RAG_VIDEO_FRAME_INTERVAL_SECONDS", 30),
+            "SEMANTIC_EMBEDDING_BATCH_SIZE": integer("SEMANTIC_EMBEDDING_BATCH_SIZE", 64),
+            "RAG_INGESTION_WORKERS": integer("RAG_INGESTION_WORKERS", 1),
+            "RAG_PARSER_TIMEOUT_SECONDS": integer("RAG_PARSER_TIMEOUT_SECONDS", 300),
+            "RAG_PARSER_MEMORY_MB": integer("RAG_PARSER_MEMORY_MB", 2048),
         }
         if any(value <= 0 for name, value in numeric_limits.items() if name != "RAG_MAX_DEPTH"):
             raise ConfigurationError("Ingestion limits must be greater than zero")
@@ -176,9 +164,7 @@ class IngestionSettings:
             max_archive_bytes=numeric_limits["RAG_MAX_ARCHIVE_BYTES"],
             max_depth=numeric_limits["RAG_MAX_DEPTH"],
             max_email_attachments=numeric_limits["RAG_MAX_EMAIL_ATTACHMENTS"],
-            max_email_attachment_bytes=numeric_limits[
-                "RAG_MAX_EMAIL_ATTACHMENT_BYTES"
-            ],
+            max_email_attachment_bytes=numeric_limits["RAG_MAX_EMAIL_ATTACHMENT_BYTES"],
             chunking_strategy=chunking_strategy,
             chunk_max_characters=max_characters,
             chunk_overlap_chars=overlap,
@@ -186,15 +172,9 @@ class IngestionSettings:
             vision_enabled=_boolean("RAG_ENABLE_VISION"),
             transcription_enabled=_boolean("RAG_ENABLE_TRANSCRIPTION"),
             vision_model=os.getenv("RAG_VISION_MODEL", "gpt-4o-mini"),
-            transcription_model=os.getenv(
-                "RAG_TRANSCRIPTION_MODEL", "gpt-4o-mini-transcribe"
-            ),
-            video_frame_interval_seconds=numeric_limits[
-                "RAG_VIDEO_FRAME_INTERVAL_SECONDS"
-            ],
-            semantic_embedding_batch_size=numeric_limits[
-                "SEMANTIC_EMBEDDING_BATCH_SIZE"
-            ],
+            transcription_model=os.getenv("RAG_TRANSCRIPTION_MODEL", "gpt-4o-mini-transcribe"),
+            video_frame_interval_seconds=numeric_limits["RAG_VIDEO_FRAME_INTERVAL_SECONDS"],
+            semantic_embedding_batch_size=numeric_limits["SEMANTIC_EMBEDDING_BATCH_SIZE"],
             ingestion_workers=numeric_limits["RAG_INGESTION_WORKERS"],
             parser_timeout_seconds=numeric_limits["RAG_PARSER_TIMEOUT_SECONDS"],
             parser_isolation_enabled=_boolean("RAG_PARSER_ISOLATION"),

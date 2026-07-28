@@ -1,18 +1,23 @@
 """Retrieve with a hypothetical answer document."""
 
 import logging
+from typing import Any
+
+from contracts import InvokableModel, Retriever
 from prompting import get_prompt
+from usage import record_model_response
 
 logger = logging.getLogger(__name__)
-HYDE_PROMPT = get_prompt("hyde").user_template
 
 
-def generate_hypothetical_document(question, llm):
+def generate_hypothetical_document(question: str, llm: InvokableModel) -> str:
     prompt = get_prompt("hyde").render_user(question=question)
-    return llm.invoke(prompt).content
+    response = llm.invoke(prompt)
+    record_model_response(response)
+    return response.content
 
 
-def run(question, llm, retriever):
+def run(question: str, llm: InvokableModel, retriever: Retriever) -> dict[str, Any]:
     hypothetical_doc = generate_hypothetical_document(question, llm)
     if not hypothetical_doc.strip():
         logger.warning("HyDE returned empty text; using the original question")

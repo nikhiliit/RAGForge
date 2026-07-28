@@ -3,15 +3,16 @@
 import json
 import logging
 import time
-from concurrent.futures import ThreadPoolExecutor
 from collections.abc import Callable, Iterable
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import asdict, dataclass
 from pathlib import Path
 from typing import Any
 
-from contracts import IngestionResult
+from contracts import IngestionResult, IngestionStatus
 from data_sources.contracts import DatasetEndpoint, SourceDocument
 from exceptions import ConfigurationError
+from fingerprints import configuration_fingerprint
 from ingestion.storage.raw import sha256_file
 from settings import IngestionSettings
 
@@ -47,16 +48,17 @@ class ResumableIngestionSummary:
     skipped_documents: int
     failed_documents: tuple[str, ...]
     stored_vectors: int
+    partial_documents: tuple[str, ...] = ()
 
 
 class IngestionCheckpointStore:
     def __init__(self, path: str | Path) -> None:
         self.path = Path(path).expanduser().resolve()
 
-    def successful_checksums(self) -> dict[tuple[str, str, str, str], str]:
+    def successful_checksums(self) -> dict[tuple[str, str, str, str, str], str]:
         if not self.path.is_file():
             return {}
-        records: dict[tuple[str, str, str, str], str] = {}
+        records: dict[tuple[str, str, str, str, str], str] = {}
         with self.path.open(encoding="utf-8") as handle:
             for line in handle:
                 if not line.strip():
@@ -64,6 +66,7 @@ class IngestionCheckpointStore:
                 row = json.loads(line)
                 key = (
                     str(row["dataset_id"]),
+                    str(row.get("dataset_version", "")),
                     str(row["collection_name"]),
                     str(row["profile"]),
                     str(row["document_id"]),
@@ -141,6 +144,7 @@ def ingest_dataset_resumable(
     skipped_documents = 0
     stored_vectors = 0
     failed_documents = []
+    partial_documents = []
     total_documents = len(documents)
     started_at = time.monotonic()
 
@@ -154,6 +158,7 @@ def ingest_dataset_resumable(
     def process(document):
         key = (
             manifest.dataset_id,
+            manifest.version,
             collection_name,
             profile_name,
             document.document_id,
@@ -170,8 +175,9 @@ def ingest_dataset_resumable(
                 profile=profile,
                 embedding_model=embedding_model,
             )
-            vector_count = len(result.stored_ids)
-            return "success", document, checksum, None, vector_count
+            vector_count = len(result.all_stored_ids)
+            status = "partial" if result.status is IngestionStatus.PARTIAL else "success"
+            return status, document, checksum, None, vector_count
         except Exception as exc:
             return "failed", document, checksum, exc, 0
 
@@ -203,6 +209,22 @@ def ingest_dataset_resumable(
                 )
                 completed_documents += 1
                 stored_vectors += vector_count
+            elif status == "partial":
+                partial_documents.append(document.document_id)
+                stored_vectors += vector_count
+                checkpoint.append(
+                    DocumentIngestionRecord(
+                        dataset_id=manifest.dataset_id,
+                        dataset_version=manifest.version,
+                        collection_name=collection_name,
+                        profile=profile_name,
+                        document_id=document.document_id,
+                        checksum=checksum,
+                        status="partial",
+                        vector_count=vector_count,
+                        error="One or more attachments were not ingested",
+                    )
+                )
             else:
                 assert error is not None
                 failed_documents.append(document.document_id)
@@ -241,8 +263,7 @@ def ingest_dataset_resumable(
 
     elapsed = time.monotonic() - started_at
     logger.info(
-        "Ingestion finished: completed=%d skipped=%d failed=%d vectors=%d "
-        "elapsed=%s",
+        "Ingestion finished: completed=%d skipped=%d failed=%d vectors=%d elapsed=%s",
         completed_documents,
         skipped_documents,
         len(failed_documents),
@@ -256,6 +277,7 @@ def ingest_dataset_resumable(
         skipped_documents=skipped_documents,
         failed_documents=tuple(failed_documents),
         stored_vectors=stored_vectors,
+        partial_documents=tuple(partial_documents),
     )
 
 
@@ -316,9 +338,8 @@ def _runtime_identity(profile: Any, embedding_model: Any) -> str:
     profile_name = str(getattr(profile, "name", profile))
     backend = getattr(profile, "embedding_backend", None)
     base_url = getattr(profile, "embedding_base_url", None)
-    model_name = (
-        getattr(embedding_model, "model_name", None)
-        or getattr(embedding_model, "model", None)
+    model_name = getattr(embedding_model, "model_name", None) or getattr(
+        embedding_model, "model", None
     )
     if model_name is None or backend is None:
         try:
@@ -330,26 +351,13 @@ def _runtime_identity(profile: Any, embedding_model: Any) -> str:
             base_url = base_url or runtime.embedding_base_url
         except (ConfigurationError, ImportError):
             pass
-    identity = profile_name
-    if backend:
-        identity += f"|backend={backend}"
-    if model_name:
-        identity += f"|embedding={model_name}"
-    if base_url:
-        identity += f"|endpoint={base_url}"
-    default_simple = (
-        settings.chunking_strategy == "simple"
-        and settings.chunk_max_characters == 3000
-        and settings.chunk_overlap_chars == 200
+    fingerprint = configuration_fingerprint(
+        {
+            "profile": profile_name,
+            "embedding_backend": backend,
+            "embedding_model": model_name,
+            "embedding_endpoint": base_url,
+            "ingestion": asdict(settings),
+        }
     )
-    if not default_simple:
-        identity += (
-            f"|chunking={settings.chunking_strategy}"
-            f"|max_chars={settings.chunk_max_characters}"
-            f"|overlap={settings.chunk_overlap_chars}"
-        )
-        if settings.chunking_strategy == "semantic":
-            identity += (
-                f"|semantic_percentile={settings.semantic_breakpoint_percentile:g}"
-            )
-    return identity
+    return f"{profile_name}|configuration={fingerprint}"

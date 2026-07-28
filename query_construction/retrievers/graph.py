@@ -18,8 +18,8 @@ Usage:
 """
 
 import argparse
-import re
 import os
+import re
 
 from langchain_neo4j import Neo4jGraph
 
@@ -29,10 +29,9 @@ from query_construction.guards.cypher import read_only_error
 from query_construction.prompts.cypher import CORRECTION_PROMPT, CYPHER_PROMPT
 from settings import load_environment, required
 
-load_environment()
-
 
 def get_graph():
+    load_environment()
     return Neo4jGraph(
         url=required("NEO4J_URI"),
         username=required("NEO4J_USERNAME"),
@@ -53,8 +52,9 @@ def generate_cypher(llm, schema, question):
 
 
 def correct_cypher(llm, schema, question, cypher_query, error):
-    prompt = CORRECTION_PROMPT.format(schema=schema, question=question,
-                                       cypher_query=cypher_query, error=error)
+    prompt = CORRECTION_PROMPT.format(
+        schema=schema, question=question, cypher_query=cypher_query, error=error
+    )
     return clean_cypher(llm.invoke(prompt).content)
 
 
@@ -98,10 +98,16 @@ def ask(question, llm=None, graph=None, max_retries=2):
 
 
 def main():
-    parser = argparse.ArgumentParser(description="Text-to-Cypher retrieval over the toy movie graph")
+    parser = argparse.ArgumentParser(
+        description="Text-to-Cypher retrieval over the toy movie graph"
+    )
     parser.add_argument("question", help="Natural language question")
-    parser.add_argument("--max-retries", type=int, default=2,
-                         help="Correction attempts if the generated Cypher fails to execute")
+    parser.add_argument(
+        "--max-retries",
+        type=int,
+        default=2,
+        help="Correction attempts if the generated Cypher fails to execute",
+    )
     args = parser.parse_args()
 
     ask(args.question, max_retries=args.max_retries)

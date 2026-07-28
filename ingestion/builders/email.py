@@ -14,7 +14,11 @@ EMAIL_KIND = DocumentKind("email", "text", "email_message", "raw_text")
 
 
 def _email_document(title, headers, body_text, metadata):
-    text = f"# {title}\n" + "\n".join(f"{key}: {value}" for key, value in headers.items()) + f"\n\n{body_text}"
+    text = (
+        f"# {title}\n"
+        + "\n".join(f"{key}: {value}" for key, value in headers.items())
+        + f"\n\n{body_text}"
+    )
     header_metadata = {f"email_{key.lower()}": value for key, value in headers.items()}
     return create_document(text, EMAIL_KIND, {**metadata, **header_metadata})
 
@@ -36,7 +40,8 @@ def _unique_attachment_path(directory, filename):
 def email_documents(path, metadata, attachment_dir, settings=None):
     """Parse EML headers/body and materialise safe attachments for recursion."""
     settings = settings or IngestionSettings.from_env()
-    message = BytesParser(policy=policy.default).parse(Path(path).open("rb"))
+    with Path(path).open("rb") as handle:
+        message = BytesParser(policy=policy.default).parse(handle)
     headers = {key: str(message.get(key, "")) for key in ("Subject", "From", "To", "Cc", "Date")}
     body = message.get_body(preferencelist=("plain", "html"))
     body_text = body.get_content() if body else ""
@@ -51,7 +56,7 @@ def email_documents(path, metadata, attachment_dir, settings=None):
             break
         filename = Path(part.get_filename() or f"attachment-{index}").name
         payload = part.get_payload(decode=True)
-        if not payload:
+        if not isinstance(payload, bytes) or not payload:
             continue
         total_bytes += len(payload)
         if total_bytes > settings.max_email_attachment_bytes:
@@ -67,9 +72,15 @@ def msg_documents(path, metadata, attachment_dir, settings=None):
     """Extract Outlook MSG headers, body, and attachments with extract-msg."""
     settings = settings or IngestionSettings.from_env()
     import extract_msg
+
     message = extract_msg.Message(str(path))
-    headers = {"Subject": message.subject or "", "From": message.sender or "", "To": message.to or "",
-               "Cc": message.cc or "", "Date": str(message.date or "")}
+    headers = {
+        "Subject": message.subject or "",
+        "From": message.sender or "",
+        "To": message.to or "",
+        "Cc": message.cc or "",
+        "Date": str(message.date or ""),
+    }
     document = _email_document("Outlook Email", headers, message.body or "", metadata)
     attachment_dir = Path(attachment_dir)
     attachment_dir.mkdir(parents=True, exist_ok=True)
@@ -79,14 +90,15 @@ def msg_documents(path, metadata, attachment_dir, settings=None):
         if len(attachments) >= settings.max_email_attachments:
             logger.warning("Email attachment count limit reached")
             break
-        try:
-            total_bytes += len(attachment.data)
-        except Exception:
-            pass  # embedded message or non-byte payload; size unknown, still counts toward the count limit
+        data = attachment.data
+        if isinstance(data, bytes):
+            total_bytes += len(data)
         if total_bytes > settings.max_email_attachment_bytes:
             logger.warning("Email attachment size limit reached")
             break
-        filename = Path(attachment.getFilename()).name
+        get_filename = getattr(attachment, "getFilename", None)
+        filename_value = get_filename() if callable(get_filename) else "attachment"
+        filename = Path(str(filename_value or "attachment")).name
         target = _unique_attachment_path(attachment_dir, filename)
         attachment.save(customPath=str(attachment_dir), customFilename=target.name)
         attachments.append(target)

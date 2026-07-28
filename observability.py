@@ -25,9 +25,7 @@ def configure_logging(level: str = "INFO") -> None:
     if os.getenv("RAG_LOG_FORMAT", "json").casefold() == "json":
         handler.setFormatter(JsonFormatter())
     else:
-        handler.setFormatter(
-            logging.Formatter("%(asctime)s %(levelname)s %(name)s: %(message)s")
-        )
+        handler.setFormatter(logging.Formatter("%(asctime)s %(levelname)s %(name)s: %(message)s"))
     logging.basicConfig(
         level=getattr(logging, level.upper()),
         handlers=[handler],
@@ -39,9 +37,7 @@ def span(name: str, **attributes):
     try:
         from opentelemetry import trace
 
-        return trace.get_tracer("ragforge").start_as_current_span(
-            name, attributes=attributes
-        )
+        return trace.get_tracer("ragforge").start_as_current_span(name, attributes=attributes)
     except ImportError:
         return nullcontext()
 
@@ -61,8 +57,6 @@ def configure_telemetry(service_name: str = "ragforge") -> None:
             "OTLP endpoint configured but OpenTelemetry SDK is not installed"
         )
         return
-    provider = TracerProvider(
-        resource=Resource.create({"service.name": service_name})
-    )
+    provider = TracerProvider(resource=Resource.create({"service.name": service_name}))
     provider.add_span_processor(BatchSpanProcessor(OTLPSpanExporter()))
     trace.set_tracer_provider(provider)

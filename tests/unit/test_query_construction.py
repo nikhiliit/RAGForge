@@ -58,47 +58,63 @@ class CleanSqlTests(unittest.TestCase):
 class SqlRetryTests(unittest.TestCase):
     def test_regenerates_once_and_succeeds_on_second_attempt(self):
         llm = QueuedLLM(["SELECT * FROM ordrs", "SELECT * FROM orders"])
-        with patch.object(sql_retriever, "execute_read_only_query",
-                          side_effect=[Exception("relation \"ordrs\" does not exist"), [{"n": 1}]]) as execute:
-            sql_query, result = sql_retriever.ask("How many orders?", llm=llm, db=FakeDB())
+        with patch.object(
+            sql_retriever,
+            "execute_read_only_query",
+            side_effect=[Exception('relation "ordrs" does not exist'), [{"n": 1}]],
+        ) as execute:
+            result = sql_retriever.ask("How many orders?", llm=llm, db=FakeDB())
 
-        self.assertEqual(sql_query, "SELECT * FROM orders")
-        self.assertEqual(result, [{"n": 1}])
+        self.assertEqual(result.query, "SELECT * FROM orders")
+        self.assertEqual(result.value, [{"n": 1}])
         self.assertEqual(execute.call_count, 2)
 
     def test_reraises_after_exhausting_retries(self):
         llm = QueuedLLM(["SELECT * FROM ordrs", "SELECT * FROM ordrs", "SELECT * FROM ordrs"])
-        with patch.object(sql_retriever, "execute_read_only_query",
-                          side_effect=Exception("relation \"ordrs\" does not exist")):
-            with self.assertRaises(Exception):
-                sql_retriever.ask("How many orders?", llm=llm, db=FakeDB(), max_retries=2)
+        with (
+            patch.object(
+                sql_retriever,
+                "execute_read_only_query",
+                side_effect=RuntimeError('relation "ordrs" does not exist'),
+            ),
+            self.assertRaises(RuntimeError),
+        ):
+            sql_retriever.ask("How many orders?", llm=llm, db=FakeDB(), max_retries=2)
 
     def test_never_executes_a_corrected_query_that_fails_the_safety_guard(self):
         llm = QueuedLLM(["SELECT * FROM ordrs", "DELETE FROM orders"])
-        with patch.object(sql_retriever, "execute_read_only_query",
-                          side_effect=Exception("relation \"ordrs\" does not exist")) as execute:
-            sql_query, result = sql_retriever.ask("How many orders?", llm=llm, db=FakeDB())
+        with patch.object(
+            sql_retriever,
+            "execute_read_only_query",
+            side_effect=Exception('relation "ordrs" does not exist'),
+        ) as execute:
+            result = sql_retriever.ask("How many orders?", llm=llm, db=FakeDB())
 
-        self.assertEqual(sql_query, "DELETE FROM orders")
-        self.assertTrue(result.startswith("Refused:"))
+        self.assertEqual(result.query, "DELETE FROM orders")
+        self.assertTrue(result.refused)
+        self.assertIsNone(result.value)
         execute.assert_called_once()
 
 
 class CypherRetryTests(unittest.TestCase):
     def test_regenerates_once_and_succeeds_on_second_attempt(self):
-        llm = QueuedLLM([
-            "MATCH (p:Person {name: 'Tom Hanks'})-[:ACTS_IN]->(m) RETURN m",
-            "MATCH (p:Person {name: 'Tom Hanks'})-[:ACTED_IN]->(m) RETURN m",
-        ])
+        llm = QueuedLLM(
+            [
+                "MATCH (p:Person {name: 'Tom Hanks'})-[:ACTS_IN]->(m) RETURN m",
+                "MATCH (p:Person {name: 'Tom Hanks'})-[:ACTED_IN]->(m) RETURN m",
+            ]
+        )
         graph = FakeGraph()
         graph.query = unittest.mock.Mock(
             side_effect=[CypherSyntaxError("Unknown relationship type"), [{"m": "Forrest Gump"}]]
         )
 
-        cypher_query, result = graph_retriever.ask("What did Tom Hanks act in?", llm=llm, graph=graph)
+        result = graph_retriever.ask("What did Tom Hanks act in?", llm=llm, graph=graph)
 
-        self.assertEqual(cypher_query, "MATCH (p:Person {name: 'Tom Hanks'})-[:ACTED_IN]->(m) RETURN m")
-        self.assertEqual(result, [{"m": "Forrest Gump"}])
+        self.assertEqual(
+            result.query, "MATCH (p:Person {name: 'Tom Hanks'})-[:ACTED_IN]->(m) RETURN m"
+        )
+        self.assertEqual(result.value, [{"m": "Forrest Gump"}])
         self.assertEqual(graph.query.call_count, 2)
 
     def test_reraises_after_exhausting_retries(self):
@@ -114,10 +130,11 @@ class CypherRetryTests(unittest.TestCase):
         graph = FakeGraph()
         graph.query = unittest.mock.Mock(side_effect=CypherSyntaxError("boom"))
 
-        cypher_query, result = graph_retriever.ask("bad question", llm=llm, graph=graph)
+        result = graph_retriever.ask("bad question", llm=llm, graph=graph)
 
-        self.assertEqual(cypher_query, "MATCH (n) SET n.flag = true RETURN n")
-        self.assertTrue(result.startswith("Refused:"))
+        self.assertEqual(result.query, "MATCH (n) SET n.flag = true RETURN n")
+        self.assertTrue(result.refused)
+        self.assertIsNone(result.value)
         graph.query.assert_called_once()
 
 
@@ -146,23 +163,32 @@ class FakeEmbeddingModel:
 class VectorQueryTests(unittest.TestCase):
     def test_default_search_type_uses_plain_similarity_search(self):
         store = FakeVectorStore()
-        _, documents = vector_query.ask("q", embedding_model=FakeEmbeddingModel(), vectorstore=store, k=2)
+        _, documents = vector_query.ask(
+            "q", embedding_model=FakeEmbeddingModel(), vectorstore=store, k=2
+        )
 
         self.assertEqual(documents, ["doc-a", "doc-b"])
         self.assertEqual(store.calls, [("similarity", 2)])
 
     def test_mmr_search_type_calls_mmr_with_fetch_k(self):
         store = FakeVectorStore()
-        _, documents = vector_query.ask("q", embedding_model=FakeEmbeddingModel(), vectorstore=store,
-                                         k=2, search_type="mmr", fetch_k=10)
+        _, documents = vector_query.ask(
+            "q",
+            embedding_model=FakeEmbeddingModel(),
+            vectorstore=store,
+            k=2,
+            search_type="mmr",
+            fetch_k=10,
+        )
 
         self.assertEqual(documents, ["doc-a", "doc-c"])
         self.assertEqual(store.calls, [("mmr", 2, 10)])
 
     def test_score_threshold_drops_weak_matches(self):
         store = FakeVectorStore()
-        _, documents = vector_query.ask("q", embedding_model=FakeEmbeddingModel(), vectorstore=store,
-                                         k=2, score_threshold=0.5)
+        _, documents = vector_query.ask(
+            "q", embedding_model=FakeEmbeddingModel(), vectorstore=store, k=2, score_threshold=0.5
+        )
 
         self.assertEqual(documents, ["doc-a"])
         self.assertEqual(store.calls, [("scored", 2)])

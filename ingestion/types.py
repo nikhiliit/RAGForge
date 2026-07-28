@@ -10,7 +10,21 @@ IMAGE_EXTENSIONS = {".bmp", ".heic", ".jpeg", ".jpg", ".png", ".tif", ".tiff"}
 AUDIO_EXTENSIONS = {".aac", ".m4a", ".mp3", ".ogg", ".wav", ".webm"}
 VIDEO_EXTENSIONS = {".avi", ".mkv", ".mov", ".mp4", ".mpeg", ".webm"}
 SPREADSHEETS = {".csv", ".tsv", ".xlsx"}
-CODE = {".c", ".cc", ".cpp", ".cs", ".cxx", ".go", ".java", ".js", ".php", ".py", ".rb", ".swift", ".ts"}
+CODE = {
+    ".c",
+    ".cc",
+    ".cpp",
+    ".cs",
+    ".cxx",
+    ".go",
+    ".java",
+    ".js",
+    ".php",
+    ".py",
+    ".rb",
+    ".swift",
+    ".ts",
+}
 PLAIN_TEXT = {".log", ".md", ".org", ".rst", ".text", ".txt"}
 ARCHIVES = {".tar", ".tgz", ".zip"}
 
@@ -25,8 +39,25 @@ SUPPORTED_EXTENSIONS = {
     *SPREADSHEETS,
     *CODE,
     *ARCHIVES,
-    ".doc", ".docx", ".eml", ".epub", ".htm", ".html", ".log", ".md",
-    ".msg", ".odt", ".org", ".ppt", ".pptx", ".rst", ".rtf", ".text", ".txt", ".xml", ".xls",
+    ".doc",
+    ".docx",
+    ".eml",
+    ".epub",
+    ".htm",
+    ".html",
+    ".log",
+    ".md",
+    ".msg",
+    ".odt",
+    ".org",
+    ".ppt",
+    ".pptx",
+    ".rst",
+    ".rtf",
+    ".text",
+    ".txt",
+    ".xml",
+    ".xls",
 }
 
 

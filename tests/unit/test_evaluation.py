@@ -114,6 +114,57 @@ class EvaluationTests(unittest.TestCase):
         self.assertEqual(metrics.document.recall_at_k, 0.5)
         self.assertEqual(metrics.joint_document_hit_at_k, 0.0)
 
+    def test_hotpot_normalization_ignores_articles_and_punctuation(self):
+        example = EvaluationExample(
+            example_id="hotpot",
+            question="Who?",
+            answers=("The Beatles",),
+            evidence=(),
+            answerable=True,
+        )
+
+        metrics = evaluate_generation("Beatles!", example, benchmark="hotpotqa")
+
+        self.assertEqual(metrics.exact_match, 1.0)
+        self.assertEqual(metrics.benchmark, "hotpotqa")
+
+    def test_finance_numbers_understand_magnitude_words(self):
+        example = EvaluationExample(
+            example_id="finance",
+            question="How much?",
+            answers=("$10 million",),
+            evidence=(),
+            answerable=True,
+            answer_type="numeric",
+        )
+
+        metrics = evaluate_generation(
+            "Revenue was $10,000,000.",
+            example,
+            benchmark="financebench",
+        )
+
+        self.assertEqual(metrics.numeric_match, 1.0)
+
+    def test_unanswerable_example_rewards_abstention(self):
+        example = EvaluationExample(
+            example_id="missing",
+            question="Unknown?",
+            answers=(),
+            evidence=(),
+            answerable=False,
+        )
+
+        metrics = evaluate_generation(
+            "I don't have enough information to answer.",
+            example,
+            benchmark="hotpotqa",
+        )
+
+        self.assertTrue(metrics.abstained)
+        self.assertEqual(metrics.abstention_correct, 1.0)
+        self.assertEqual(metrics.answerability_accuracy, 1.0)
+
 
 if __name__ == "__main__":
     unittest.main()

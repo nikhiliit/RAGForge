@@ -64,7 +64,10 @@ def extract_archive(path: str | Path, destination: str | Path) -> list[Path]:
                 if not target.is_relative_to(destination):
                     continue
                 target.parent.mkdir(parents=True, exist_ok=True)
-                with archive.extractfile(member) as source, target.open("wb") as output:
+                source = archive.extractfile(member)
+                if source is None:
+                    continue
+                with source, target.open("wb") as output:
                     shutil.copyfileobj(source, output)
     else:
         raise ValueError("Unsupported archive format")

@@ -4,13 +4,14 @@ import argparse
 import json
 from collections import defaultdict
 from pathlib import Path
+from typing import Any
 
 
 def summarize(path: str | Path) -> dict:
     path = Path(path)
-    totals = {"records": 0, "success": 0, "failed": 0}
-    pipelines = defaultdict(
-        lambda: {"runs": 0, "token_f1": 0.0, "latency_seconds": 0.0}
+    totals: dict[str, Any] = {"records": 0, "success": 0, "failed": 0}
+    pipelines: dict[str, dict[str, float]] = defaultdict(
+        lambda: {"runs": 0.0, "token_f1": 0.0, "latency_seconds": 0.0}
     )
     with path.open(encoding="utf-8") as handle:
         for line in handle:
@@ -37,9 +38,7 @@ def summarize(path: str | Path) -> dict:
                 "mean_latency_seconds": item["latency_seconds"] / runs,
             }
         )
-    totals["pipelines"] = sorted(
-        ranking, key=lambda item: item["mean_token_f1"], reverse=True
-    )
+    totals["pipelines"] = sorted(ranking, key=lambda item: item["mean_token_f1"], reverse=True)
     return totals
 
 

@@ -42,8 +42,14 @@ class RetryRunTests(unittest.TestCase):
             raise ValueError("always fails")
 
         with self.assertRaises(ValueError):
-            retry.run("q", generate=lambda q: "query", correct=lambda query, error: "query",
-                      guard=lambda q: None, execute=execute, max_retries=2)
+            retry.run(
+                "q",
+                generate=lambda q: "query",
+                correct=lambda query, error: "query",
+                guard=lambda q: None,
+                execute=execute,
+                max_retries=2,
+            )
 
     def test_never_executes_a_query_that_fails_the_guard(self):
         execute_calls = []
@@ -55,8 +61,13 @@ class RetryRunTests(unittest.TestCase):
         def guard(query):
             return None if query == "safe" else "not allowed"
 
-        outcome = retry.run("q", generate=lambda q: "unsafe", correct=lambda query, error: "safe",
-                            guard=guard, execute=execute)
+        outcome = retry.run(
+            "q",
+            generate=lambda q: "unsafe",
+            correct=lambda query, error: "safe",
+            guard=guard,
+            execute=execute,
+        )
 
         self.assertEqual(outcome.query, "unsafe")
         self.assertIsNone(outcome.value)
@@ -70,8 +81,14 @@ class RetryRunTests(unittest.TestCase):
         # otherwise fall through the loop to the "unreachable" assertion
         # instead of failing with a message that points at the actual cause.
         with self.assertRaises(ValueError):
-            retry.run("q", generate=lambda q: "query", correct=lambda query, error: "query",
-                      guard=lambda q: None, execute=lambda q: "result", max_retries=-1)
+            retry.run(
+                "q",
+                generate=lambda q: "query",
+                correct=lambda query, error: "query",
+                guard=lambda q: None,
+                execute=lambda q: "result",
+                max_retries=-1,
+            )
 
     def test_guard_also_blocks_a_corrected_query(self):
         execute_calls = []
@@ -83,8 +100,13 @@ class RetryRunTests(unittest.TestCase):
         def guard(query):
             return None if query == "first" else "not allowed"
 
-        outcome = retry.run("q", generate=lambda q: "first", correct=lambda query, error: "second",
-                            guard=guard, execute=execute)
+        outcome = retry.run(
+            "q",
+            generate=lambda q: "first",
+            correct=lambda query, error: "second",
+            guard=guard,
+            execute=execute,
+        )
 
         self.assertEqual(outcome.query, "second")
         self.assertIsNone(outcome.value)

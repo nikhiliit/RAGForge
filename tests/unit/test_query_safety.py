@@ -9,21 +9,24 @@ from query_construction.guards.sql import is_select_only, select_only_error
 class SqlSafetyTests(unittest.TestCase):
     def test_allows_select_and_read_only_cte(self):
         self.assertTrue(is_select_only("SELECT count(*) FROM orders;"))
-        self.assertTrue(is_select_only(
-            "WITH monthly_orders AS (SELECT * FROM orders) "
-            "SELECT count(*) FROM monthly_orders"
-        ))
+        self.assertTrue(
+            is_select_only(
+                "WITH monthly_orders AS (SELECT * FROM orders) SELECT count(*) FROM monthly_orders"
+            )
+        )
 
     def test_allows_multi_table_join_with_group_by_and_having(self):
-        self.assertTrue(is_select_only(
-            "SELECT c.name, COUNT(*) AS order_count "
-            "FROM customers c "
-            "JOIN orders o ON c.customer_id = o.customer_id "
-            "JOIN products p ON o.product_id = p.product_id "
-            "WHERE p.category = 'Widgets' "
-            "GROUP BY c.name, c.customer_id "
-            "HAVING COUNT(*) > 3"
-        ))
+        self.assertTrue(
+            is_select_only(
+                "SELECT c.name, COUNT(*) AS order_count "
+                "FROM customers c "
+                "JOIN orders o ON c.customer_id = o.customer_id "
+                "JOIN products p ON o.product_id = p.product_id "
+                "WHERE p.category = 'Widgets' "
+                "GROUP BY c.name, c.customer_id "
+                "HAVING COUNT(*) > 3"
+            )
+        )
 
     def test_rejects_stacked_and_data_modifying_queries(self):
         for query in (
@@ -38,13 +41,14 @@ class SqlSafetyTests(unittest.TestCase):
 
 class CypherSafetyTests(unittest.TestCase):
     def test_allows_movie_graph_read_queries(self):
-        self.assertTrue(is_read_only(
-            "MATCH (p:Person {name: 'Tom Hanks'})-[:ACTED_IN]->(m:Movie) "
-            "RETURN m.title"
-        ))
-        self.assertTrue(is_read_only(
-            "OPTIONAL MATCH (p:Person)-[:DIRECTED]->(m:Movie) RETURN p.name, m.title"
-        ))
+        self.assertTrue(
+            is_read_only(
+                "MATCH (p:Person {name: 'Tom Hanks'})-[:ACTED_IN]->(m:Movie) RETURN m.title"
+            )
+        )
+        self.assertTrue(
+            is_read_only("OPTIONAL MATCH (p:Person)-[:DIRECTED]->(m:Movie) RETURN p.name, m.title")
+        )
 
     def test_rejects_writes_procedures_and_multiple_statements(self):
         for query in (

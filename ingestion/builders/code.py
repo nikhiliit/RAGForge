@@ -60,16 +60,33 @@ def code_documents(path, metadata):
             lines = source.splitlines()
             for node in tree.body:
                 if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
-                    body = "\n".join(lines[node.lineno - 1:node.end_lineno])
-                    documents.extend(_code_documents(body, {**metadata, "symbol": node.name,
-                                                            "symbol_type": type(node).__name__,
-                                                            "line_start": node.lineno, "line_end": node.end_lineno}))
+                    body = "\n".join(lines[node.lineno - 1 : node.end_lineno])
+                    documents.extend(
+                        _code_documents(
+                            body,
+                            {
+                                **metadata,
+                                "symbol": node.name,
+                                "symbol_type": type(node).__name__,
+                                "line_start": node.lineno,
+                                "line_end": node.end_lineno,
+                            },
+                        )
+                    )
     if not documents:
         matches = list(re.finditer(r"(?m)^(?:class|function|def|fn|func)\s+([A-Za-z_]\w*)", source))
         for index, match in enumerate(matches):
             end = matches[index + 1].start() if index + 1 < len(matches) else len(source)
-            documents.extend(_code_documents(source[match.start():end], {**metadata,
-                              "symbol": match.group(1), "line_start": source[:match.start()].count("\n") + 1}))
+            documents.extend(
+                _code_documents(
+                    source[match.start() : end],
+                    {
+                        **metadata,
+                        "symbol": match.group(1),
+                        "line_start": source[: match.start()].count("\n") + 1,
+                    },
+                )
+            )
     if not documents:
         documents.extend(_code_documents(source, {**metadata, "symbol": path.name}))
     return documents

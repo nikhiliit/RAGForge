@@ -6,6 +6,7 @@ two different relationship types (actor who also directed).
 """
 
 from langchain_core.prompts import PromptTemplate
+
 from prompting import get_prompt
 
 CYPHER_PROMPT = PromptTemplate.from_template(get_prompt("cypher_generate").user_template)

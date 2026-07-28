@@ -2,12 +2,14 @@
 
 import logging
 from pathlib import Path
+from typing import Any
 
 from langchain_core.documents import Document
 
 from ingestion.identity import vector_id_for_document
 
 logger = logging.getLogger(__name__)
+
 
 def _embedding_identity(embedding_model):
     if embedding_model is None:
@@ -23,7 +25,9 @@ def get_vectorstore(collection_name, embedding_model=None, persist_directory="da
     try:
         from langchain_chroma import Chroma
     except ImportError as exc:
-        raise ImportError("The Chroma backend requires 'langchain-chroma'. Install project requirements.") from exc
+        raise ImportError(
+            "The Chroma backend requires 'langchain-chroma'. Install project requirements."
+        ) from exc
 
     persist_path = Path(persist_directory).expanduser().resolve()
     persist_path.mkdir(parents=True, exist_ok=True)
@@ -47,8 +51,9 @@ def get_vectorstore(collection_name, embedding_model=None, persist_directory="da
     return vectorstore
 
 
-def get_retriever(collection_name, k, embedding_model, metadata_filter=None,
-                  persist_directory="data/chroma"):
+def get_retriever(
+    collection_name, k, embedding_model, metadata_filter=None, persist_directory="data/chroma"
+):
     vectorstore = get_vectorstore(collection_name, embedding_model, persist_directory)
     search_kwargs = {"k": k}
     if metadata_filter:
@@ -58,7 +63,7 @@ def get_retriever(collection_name, k, embedding_model, metadata_filter=None,
 
 def get_all_documents(collection_name, metadata_filter=None, persist_directory="data/chroma"):
     vectorstore = get_vectorstore(collection_name, persist_directory=persist_directory)
-    get_kwargs = {"include": ["documents", "metadatas"]}
+    get_kwargs: dict[str, Any] = {"include": ["documents", "metadatas"]}
     if metadata_filter:
         get_kwargs["where"] = dict(metadata_filter)
     result = vectorstore.get(**get_kwargs)
@@ -67,7 +72,7 @@ def get_all_documents(collection_name, metadata_filter=None, persist_directory="
     metadatas = result.get("metadatas") or []
     return [
         Document(page_content=text, metadata=metadata or {}, id=document_id)
-        for document_id, text, metadata in zip(ids, texts, metadatas)
+        for document_id, text, metadata in zip(ids, texts, metadatas, strict=True)
     ]
 
 
@@ -87,13 +92,16 @@ def store_documents(documents, collection_name, embedding_model, persist_directo
     return ids
 
 
-def delete_stale_versions(collection_name, document_key, keep_ids, embedding_model=None,
-                          persist_directory="data/chroma"):
+def delete_stale_versions(
+    collection_name, document_key, keep_ids, embedding_model=None, persist_directory="data/chroma"
+):
     if not document_key:
         return 0
     vectorstore = get_vectorstore(collection_name, embedding_model, persist_directory)
     result = vectorstore.get(where={"document_key": document_key}, include=[])
-    stale_ids = [document_id for document_id in result.get("ids", []) if document_id not in set(keep_ids)]
+    stale_ids = [
+        document_id for document_id in result.get("ids", []) if document_id not in set(keep_ids)
+    ]
     if stale_ids:
         vectorstore.delete(ids=stale_ids)
     return len(stale_ids)

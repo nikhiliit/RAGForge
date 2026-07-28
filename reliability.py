@@ -1,6 +1,7 @@
 """Shared retry policy and structured failure classification."""
 
 import random
+import re
 import time
 from collections.abc import Callable
 from dataclasses import dataclass
@@ -8,6 +9,8 @@ from enum import StrEnum
 from typing import TypeVar
 
 import httpx
+
+from exceptions import ConfigurationError
 
 T = TypeVar("T")
 
@@ -36,8 +39,16 @@ class Failure:
 def classify_failure(exc: Exception, *, stage: str) -> Failure:
     name = type(exc).__name__
     message = str(exc)
+    lowered_name = name.casefold()
     lowered = message.casefold()
-    if "configuration" in name.casefold() or "environment" in name.casefold():
+    # Exception-type evidence is checked before message sniffing: a message is
+    # free text and "429" may be part of a row count, so bare substring checks
+    # would misroute deterministic data errors into the retry queue.
+    if (
+        isinstance(exc, ConfigurationError)
+        or "configuration" in lowered_name
+        or "environment" in lowered_name
+    ):
         category, retryable = FailureCategory.CONFIGURATION, False
     elif isinstance(exc, TimeoutError | httpx.TimeoutException):
         category, retryable = FailureCategory.TIMEOUT, True
@@ -46,12 +57,16 @@ def classify_failure(exc: Exception, *, stage: str) -> Failure:
     elif isinstance(exc, httpx.HTTPStatusError):
         category = FailureCategory.EXTERNAL_SERVICE
         retryable = exc.response.status_code in {408, 429, 500, 502, 503, 504}
-    elif "rate limit" in lowered or "429" in lowered:
+    elif "ratelimit" in lowered_name:
         category, retryable = FailureCategory.RATE_LIMIT, True
-    elif "401" in lowered or "403" in lowered or "authentication" in lowered:
+    elif "authentication" in lowered_name or "permissiondenied" in lowered_name:
         category, retryable = FailureCategory.AUTHENTICATION, False
-    elif isinstance(exc, (ValueError, FileNotFoundError, UnicodeError)):
+    elif isinstance(exc, ValueError | FileNotFoundError | UnicodeError):
         category, retryable = FailureCategory.DATA, False
+    elif re.search(r"\brate.?limit(ed|s)?\b|\b429\b", lowered):
+        category, retryable = FailureCategory.RATE_LIMIT, True
+    elif re.search(r"\b40[13]\b|\bauthenticat|\bunauthorized\b", lowered):
+        category, retryable = FailureCategory.AUTHENTICATION, False
     else:
         category, retryable = FailureCategory.INTERNAL, False
     return Failure(category, stage, name, message, retryable)

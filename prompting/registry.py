@@ -1,7 +1,7 @@
 """Deterministic registry for the library's general-purpose prompts."""
 
-from prompting.spec import PromptSpec
 import prompting.templates as t
+from prompting.spec import PromptSpec
 
 
 def _spec(prompt_id, task, user, *, system=None, version="1.0.0"):
@@ -9,8 +9,13 @@ def _spec(prompt_id, task, user, *, system=None, version="1.0.0"):
 
 
 _SPECS = [
-    _spec("general.generation.grounded", "generation", t.GENERAL_GENERATION_USER,
-          system=t.GENERAL_GENERATION_SYSTEM, version="1.1.0"),
+    _spec(
+        "general.generation.grounded",
+        "generation",
+        t.GENERAL_GENERATION_USER,
+        system=t.GENERAL_GENERATION_SYSTEM,
+        version="1.1.0",
+    ),
     _spec("general.hyde", "hyde", t.HYDE_GENERAL),
     _spec("general.multi_query", "multi_query", t.MULTI_QUERY_GENERAL),
     _spec("general.decomposition", "decomposition", t.DECOMPOSITION_GENERAL),

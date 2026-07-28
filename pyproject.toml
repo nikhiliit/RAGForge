@@ -62,7 +62,7 @@ ignore = ["E501"]
 
 [tool.pyright]
 pythonVersion = "3.11"
-typeCheckingMode = "basic"
+typeCheckingMode = "standard"
 include = [
   "contracts.py",
   "data_sources",
@@ -81,6 +81,7 @@ include = [
 ]
 exclude = ["tests", "**/__pycache__"]
 reportMissingTypeStubs = false
+reportUnsupportedDunderAll = false
 
 [tool.pytest.ini_options]
 testpaths = ["tests/unit", "tests/integration"]

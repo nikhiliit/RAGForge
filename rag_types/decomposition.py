@@ -1,29 +1,29 @@
 """Retrieve independently for decomposed sub-questions."""
 
 import logging
-from typing import List
+from typing import Any
 
 from pydantic import BaseModel
 
-from rag_types.retrieval import retrieve_all
+from contracts import LanguageModel, Retriever
 from prompting import get_prompt
+from rag_types.retrieval import retrieve_all
+from rag_types.structured import invoke_structured
 
 logger = logging.getLogger(__name__)
-DECOMPOSITION_PROMPT = get_prompt("decomposition").user_template
 
 
 class SubQuestions(BaseModel):
-    questions: List[str]
+    questions: list[str]
 
 
-def generate_sub_questions(question, llm, n=3):
-    structured_llm = llm.with_structured_output(SubQuestions)
+def generate_sub_questions(question: str, llm: LanguageModel, n: int = 3) -> list[str]:
     prompt = get_prompt("decomposition").render_user(question=question, n=n)
-    response = structured_llm.invoke(prompt)
+    response = invoke_structured(llm, SubQuestions, prompt)
     return response.questions
 
 
-def run(question, llm, retriever, n=3):
+def run(question: str, llm: LanguageModel, retriever: Retriever, n: int = 3) -> dict[str, Any]:
     sub_questions = generate_sub_questions(question, llm, n=n)
     if not sub_questions:
         logger.warning("Decomposition returned no questions; using the original")

@@ -103,27 +103,21 @@ def _split_semantic(
     embedding_batch_size: int = 64,
 ) -> list[str]:
     sentences = [
-        sentence.strip()
-        for sentence in _SENTENCE_BOUNDARY.split(text.strip())
-        if sentence.strip()
+        sentence.strip() for sentence in _SENTENCE_BOUNDARY.split(text.strip()) if sentence.strip()
     ]
     if len(sentences) < 2:
         return _split_recursive(text, max_chars=max_chars, overlap=overlap)
     vectors = []
     for start in range(0, len(sentences), embedding_batch_size):
         vectors.extend(
-            embedding_model.embed_documents(
-                sentences[start : start + embedding_batch_size]
-            )
+            embedding_model.embed_documents(sentences[start : start + embedding_batch_size])
         )
     if len(vectors) != len(sentences):
         raise ValueError(
-            f"Embedding model returned {len(vectors)} vectors for "
-            f"{len(sentences)} sentences"
+            f"Embedding model returned {len(vectors)} vectors for {len(sentences)} sentences"
         )
     distances = [
-        _cosine_distance(vectors[index], vectors[index + 1])
-        for index in range(len(vectors) - 1)
+        _cosine_distance(vectors[index], vectors[index + 1]) for index in range(len(vectors) - 1)
     ]
     if math.isclose(min(distances), max(distances)):
         return _split_recursive(text, max_chars=max_chars, overlap=overlap)
@@ -138,9 +132,7 @@ def _split_semantic(
     groups.append(" ".join(current))
     chunks = []
     for group in groups:
-        chunks.extend(
-            _split_recursive(group, max_chars=max_chars, overlap=overlap)
-        )
+        chunks.extend(_split_recursive(group, max_chars=max_chars, overlap=overlap))
     return chunks
 
 
@@ -193,9 +185,7 @@ def split_text_content(
         chunks = _split_recursive(text, **split_kwargs)
     else:
         if embedding_model is None:
-            raise ConfigurationError(
-                "Semantic chunking requires an embedding model"
-            )
+            raise ConfigurationError("Semantic chunking requires an embedding model")
         chunks = _split_semantic(
             text,
             embedding_model=embedding_model,
@@ -206,9 +196,7 @@ def split_text_content(
     return chunks
 
 
-def enforce_max_characters(
-    text: str, *, settings: IngestionSettings
-) -> list[str]:
+def enforce_max_characters(text: str, *, settings: IngestionSettings) -> list[str]:
     """Hard-cap structure-aware builder output without discarding its structure."""
     return _split_recursive(
         text,

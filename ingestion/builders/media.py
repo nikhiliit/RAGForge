@@ -10,17 +10,25 @@ from ingestion.storage.artifacts import store_binary_artifact
 from ingestion.types import VIDEO_EXTENSIONS
 from settings import IngestionSettings
 
-TRANSCRIPT_KIND = DocumentKind(
-    "transcript", "audio", "transcript", "transcript_text"
-)
+TRANSCRIPT_KIND = DocumentKind("transcript", "audio", "transcript", "transcript_text")
 
 
 def _has_video_stream(path):
     """Probe with ffprobe so audio-only containers (e.g. .webm) never enter
     frame-extraction, which would otherwise fail or produce meaningless output."""
     result = subprocess.run(
-        ["ffprobe", "-v", "error", "-select_streams", "v:0", "-show_entries", "stream=codec_type",
-         "-of", "csv=p=0", str(path)],
+        [
+            "ffprobe",
+            "-v",
+            "error",
+            "-select_streams",
+            "v:0",
+            "-show_entries",
+            "stream=codec_type",
+            "-of",
+            "csv=p=0",
+            str(path),
+        ],
         capture_output=True,
         text=True,
         timeout=IngestionSettings.from_env().parser_timeout_seconds,
@@ -40,17 +48,18 @@ def media_document(path, metadata, settings=None):
     path = Path(path)
     audio_path = path
     if path.suffix.lower() in VIDEO_EXTENSIONS:
-        temp = tempfile.NamedTemporaryFile(suffix=".wav", delete=False)
-        temp.close()
+        with tempfile.NamedTemporaryFile(suffix=".wav", delete=False) as temp:
+            temporary_name = temp.name
         subprocess.run(
-            ["ffmpeg", "-y", "-i", str(path), "-vn", "-ac", "1", "-ar", "16000", temp.name],
+            ["ffmpeg", "-y", "-i", str(path), "-vn", "-ac", "1", "-ar", "16000", temporary_name],
             check=True,
             capture_output=True,
             timeout=settings.parser_timeout_seconds,
         )
-        audio_path = Path(temp.name)
+        audio_path = Path(temporary_name)
     try:
         from openai import OpenAI
+
         client = OpenAI()
         model = settings.transcription_model
 
@@ -58,7 +67,9 @@ def media_document(path, metadata, settings=None):
         try:
             with audio_path.open("rb") as handle:
                 verbose = client.audio.transcriptions.create(
-                    model=model, file=handle, response_format="verbose_json",
+                    model=model,
+                    file=handle,
+                    response_format="verbose_json",
                     timestamp_granularities=["segment"],
                 )
             segments = getattr(verbose, "segments", None)
@@ -99,9 +110,12 @@ def video_frame_documents(path, metadata, settings=None):
     interval = settings.video_frame_interval_seconds
     with tempfile.TemporaryDirectory() as directory:
         pattern = str(Path(directory) / "frame-%06d.jpg")
-        subprocess.run(["ffmpeg", "-y", "-i", str(path), "-vf", f"fps=1/{interval}", "-q:v", "3", pattern],
-                       check=True, capture_output=True,
-                       timeout=settings.parser_timeout_seconds)
+        subprocess.run(
+            ["ffmpeg", "-y", "-i", str(path), "-vf", f"fps=1/{interval}", "-q:v", "3", pattern],
+            check=True,
+            capture_output=True,
+            timeout=settings.parser_timeout_seconds,
+        )
         documents = []
         for index, frame in enumerate(sorted(Path(directory).glob("*.jpg"))):
             artifact = store_binary_artifact(

@@ -1,7 +1,8 @@
 """Fail-open relevance filtering and extraction."""
 
-import re
 import math
+import re
+from concurrent.futures import ThreadPoolExecutor
 
 from langchain_core.documents import Document
 from langchain_core.output_parsers import BaseOutputParser
@@ -10,6 +11,7 @@ from langchain_core.prompts import PromptTemplate
 from models.embeddings import get_embedding_model
 from models.llm import get_llm
 from prompting import get_prompt
+from usage import context_callable, record_model_response
 
 
 def _content(response):
@@ -25,9 +27,7 @@ class EmbeddingsRedundantFilter:
         documents = list(documents)
         if len(documents) < 2:
             return documents
-        vectors = self.embeddings.embed_documents(
-            [document.page_content for document in documents]
-        )
+        vectors = self.embeddings.embed_documents([document.page_content for document in documents])
         kept_documents = []
         kept_vectors = []
         for document, vector in zip(documents, vectors, strict=True):
@@ -46,9 +46,7 @@ def _cosine_similarity(left, right):
         sum(value * value for value in right)
     )
     return (
-        sum(a * b for a, b in zip(left, right, strict=True)) / denominator
-        if denominator
-        else 0.0
+        sum(a * b for a, b in zip(left, right, strict=True)) / denominator if denominator else 0.0
     )
 
 
@@ -58,20 +56,20 @@ class LLMChainFilter:
         self.prompt = prompt
 
     def compress_documents(self, documents, query, callbacks=None):
-        return [
-            document
-            for document in documents
-            if self.prompt.output_parser.parse(
-                _content(
-                    self.llm.invoke(
-                        self.prompt.format(
-                            question=query,
-                            context=document.page_content,
-                        )
-                    )
+        documents = list(documents)
+
+        def relevant(document):
+            response = self.llm.invoke(
+                self.prompt.format(
+                    question=query,
+                    context=document.page_content,
                 )
             )
-        ]
+            record_model_response(response)
+            return self.prompt.output_parser.parse(_content(response))
+
+        decisions = _parallel_map(relevant, documents)
+        return [document for document, keep in zip(documents, decisions, strict=True) if keep]
 
 
 class LLMChainExtractor:
@@ -80,23 +78,34 @@ class LLMChainExtractor:
         self.prompt = prompt
 
     def compress_documents(self, documents, query, callbacks=None):
-        extracted = []
-        for document in documents:
-            content = self.prompt.output_parser.parse(
-                _content(
-                    self.llm.invoke(
-                        self.prompt.format(
-                            question=query,
-                            context=document.page_content,
-                        )
-                    )
+        documents = list(documents)
+
+        def extract(document):
+            response = self.llm.invoke(
+                self.prompt.format(
+                    question=query,
+                    context=document.page_content,
                 )
             )
+            record_model_response(response)
+            return self.prompt.output_parser.parse(_content(response))
+
+        contents = _parallel_map(extract, documents)
+        extracted = []
+        for document, content in zip(documents, contents, strict=True):
             if content:
-                extracted.append(
-                    document.model_copy(update={"page_content": content})
-                )
+                extracted.append(document.model_copy(update={"page_content": content}))
         return extracted
+
+
+def _parallel_map(operation, values, max_workers=8):
+    """Apply independent refinement work concurrently while preserving order."""
+    values = list(values)
+    if not values:
+        return []
+    operations = [context_callable(lambda value=value: operation(value)) for value in values]
+    with ThreadPoolExecutor(max_workers=min(len(values), max_workers)) as executor:
+        return list(executor.map(lambda item: item(), operations))
 
 
 class DocumentCompressorPipeline:
@@ -106,9 +115,7 @@ class DocumentCompressorPipeline:
     def compress_documents(self, documents, query, callbacks=None):
         result = list(documents)
         for transformer in self.transformers:
-            result = list(
-                transformer.compress_documents(result, query, callbacks=callbacks)
-            )
+            result = list(transformer.compress_documents(result, query, callbacks=callbacks))
         return result
 
 
@@ -169,8 +176,10 @@ class FailOpenRefiner:
 
 def _fallback_documents(documents, reason):
     return [
-        Document(page_content=document.page_content,
-                 metadata={**document.metadata, "refinement_fallback": reason})
+        Document(
+            page_content=document.page_content,
+            metadata={**document.metadata, "refinement_fallback": reason},
+        )
         for document in documents
     ]
 
@@ -186,11 +195,13 @@ def get_refiner(llm=None, embedding_model=None):
         get_prompt("refine_extract").user_template,
         output_parser=ExtractOrEmptyParser(),
     )
-    pipeline = DocumentCompressorPipeline(transformers=[
-        EmbeddingsRedundantFilter(embeddings=embedding_model),
-        LLMChainFilter(llm, filter_prompt),
-        LLMChainExtractor(llm, extract_prompt),
-    ])
+    pipeline = DocumentCompressorPipeline(
+        transformers=[
+            EmbeddingsRedundantFilter(embeddings=embedding_model),
+            LLMChainFilter(llm, filter_prompt),
+            LLMChainExtractor(llm, extract_prompt),
+        ]
+    )
     return FailOpenRefiner(pipeline)
 
 

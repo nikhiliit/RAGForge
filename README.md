@@ -28,6 +28,19 @@ orchestration ablation runner.
 Provider choice is an execution environment, not an orchestration dimension.
 The same 96 configurations can run against local or API-backed profiles.
 
+## Identity and resumability
+
+Logical document identity and byte identity are intentionally separate. Vector
+IDs include both, so two named documents with identical bytes cannot overwrite
+one another. Dataset checkpoints include the dataset version and a complete
+ingestion-configuration fingerprint.
+
+Ablation results use dataset, configuration, environment, pipeline, and example
+identity. Successful and non-retryable failed runs are resumed; transient
+failures such as timeouts and rate limits are retried on the next invocation.
+Changing dataset bytes or an ingestion setting selects a distinct local corpus,
+checkpoint, and result path.
+
 ## Setup
 
 Use Python 3.11 or newer:

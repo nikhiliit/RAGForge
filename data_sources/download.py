@@ -1,7 +1,7 @@
 """Shared download primitives."""
 
-import shutil
 import hashlib
+import shutil
 import time
 import urllib.request
 from pathlib import Path
@@ -35,9 +35,7 @@ def download_file(
                 actual = hashlib.sha256(destination.read_bytes()).hexdigest()
                 if actual.casefold() != expected_sha256.casefold():
                     destination.unlink(missing_ok=True)
-                    raise ValueError(
-                        f"Checksum mismatch for {destination.name}: {actual}"
-                    )
+                    raise ValueError(f"Checksum mismatch for {destination.name}: {actual}")
             return destination
         except Exception:
             temporary.unlink(missing_ok=True)

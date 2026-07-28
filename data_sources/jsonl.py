@@ -33,9 +33,7 @@ class JsonlDatasetEndpoint:
         documents = tuple(
             self._source_document(row) for row in self._read_jsonl(self.documents_path)
         )
-        examples = tuple(
-            self._example(row) for row in self._read_jsonl(self.examples_path)
-        )
+        examples = tuple(self._example(row) for row in self._read_jsonl(self.examples_path))
         self._manifest = DatasetManifest(
             dataset_id=self.dataset_id,
             version=self.version,

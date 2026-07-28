@@ -15,9 +15,6 @@ from unittest import mock
 from langchain_core.documents import Document
 from unstructured.documents.elements import NarrativeText, Title
 
-from ingestion.chunking import chunks_to_documents, create_chunks
-from ingestion.storage.artifacts import store_binary_artifact, store_text_artifact
-from ingestion.storage.raw import extract_archive, store_source
 from ingestion.builders.code import _split_oversized, code_documents
 from ingestion.builders.email import _unique_attachment_path, email_documents
 from ingestion.builders.media import media_document, video_frame_documents
@@ -25,6 +22,9 @@ from ingestion.builders.pdf_visual import pdf_visual_documents
 from ingestion.builders.spreadsheet import spreadsheet_documents
 from ingestion.builders.text import text_documents
 from ingestion.builders.vision import visual_description_document
+from ingestion.chunking import chunks_to_documents, create_chunks
+from ingestion.storage.artifacts import store_binary_artifact, store_text_artifact
+from ingestion.storage.raw import extract_archive, store_source
 from ingestion.storage.vectors import _document_id, delete_stale_versions, get_connection_string
 
 
@@ -61,10 +61,7 @@ class ChunkingTests(unittest.TestCase):
 
         self.assertGreater(len(documents), 1)
         self.assertTrue(
-            all(
-                document.metadata["chunking_strategy"] == "simple"
-                for document in documents
-            )
+            all(document.metadata["chunking_strategy"] == "simple" for document in documents)
         )
 
     def test_recursive_chunking_is_selectable(self):
@@ -84,19 +81,13 @@ class ChunkingTests(unittest.TestCase):
 
         self.assertGreater(len(documents), 1)
         self.assertTrue(
-            all(
-                document.metadata["chunking_strategy"] == "recursive"
-                for document in documents
-            )
+            all(document.metadata["chunking_strategy"] == "recursive" for document in documents)
         )
 
     def test_semantic_chunking_uses_embedding_boundaries(self):
         class FakeEmbeddings:
             def embed_documents(self, texts):
-                return [
-                    [0.0, 1.0] if "Zulu" in text else [1.0, 0.0]
-                    for text in texts
-                ]
+                return [[0.0, 1.0] if "Zulu" in text else [1.0, 0.0] for text in texts]
 
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / "sample.txt"
@@ -117,10 +108,7 @@ class ChunkingTests(unittest.TestCase):
 
         self.assertEqual(len(documents), 2)
         self.assertTrue(
-            all(
-                document.metadata["chunking_strategy"] == "semantic"
-                for document in documents
-            )
+            all(document.metadata["chunking_strategy"] == "semantic" for document in documents)
         )
 
     def test_semantic_embedding_requests_are_batched(self):
@@ -158,7 +146,10 @@ class SpreadsheetDocumentTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / "data.csv"
             path.write_text("name,age\nAlice,30\nBob,25\n")
-            with mock.patch("ingestion.builders.spreadsheet.store_text_artifact", return_value={"artifact_id": "table-1"}):
+            with mock.patch(
+                "ingestion.builders.spreadsheet.store_text_artifact",
+                return_value={"artifact_id": "table-1"},
+            ):
                 documents = spreadsheet_documents(path, {"source_id": "src"})
 
         self.assertEqual(len(documents), 1)
@@ -174,7 +165,10 @@ class SpreadsheetDocumentTests(unittest.TestCase):
             path = Path(directory) / "big.csv"
             rows = ["h1,h2"] + [f"v{i},w{i}" for i in range(120)]
             path.write_text("\n".join(rows))
-            with mock.patch("ingestion.builders.spreadsheet.store_text_artifact", return_value={"artifact_id": "table-1"}):
+            with mock.patch(
+                "ingestion.builders.spreadsheet.store_text_artifact",
+                return_value={"artifact_id": "table-1"},
+            ):
                 documents = spreadsheet_documents(path, {"source_id": "src"}, rows_per_chunk=50)
 
         self.assertEqual(len(documents), 3)
@@ -228,7 +222,9 @@ class CodeDocumentTests(unittest.TestCase):
     def test_non_python_file_uses_regex_fallback(self):
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / "mod.js"
-            path.write_text("function foo() {\n  return 1;\n}\n\nfunction bar() {\n  return 2;\n}\n")
+            path.write_text(
+                "function foo() {\n  return 1;\n}\n\nfunction bar() {\n  return 2;\n}\n"
+            )
             documents = code_documents(path, {"source_id": "src"})
 
         symbols = {document.metadata["symbol"] for document in documents}
@@ -237,9 +233,9 @@ class CodeDocumentTests(unittest.TestCase):
 
 class EmailDocumentTests(unittest.TestCase):
     def _write_eml(self, path, attachment_names):
+        import email.mime.application
         import email.mime.multipart
         import email.mime.text
-        import email.mime.application
 
         message = email.mime.multipart.MIMEMultipart()
         message["Subject"] = "Test subject"
@@ -256,7 +252,9 @@ class EmailDocumentTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             eml_path = Path(directory) / "msg.eml"
             self._write_eml(eml_path, [])
-            documents, attachments = email_documents(eml_path, {"source_id": "src"}, Path(directory) / "attachments")
+            documents, attachments = email_documents(
+                eml_path, {"source_id": "src"}, Path(directory) / "attachments"
+            )
 
         self.assertEqual(len(documents), 1)
         self.assertEqual(documents[0].metadata["modality"], "text")
@@ -268,7 +266,9 @@ class EmailDocumentTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             eml_path = Path(directory) / "msg.eml"
             self._write_eml(eml_path, ["report.txt", "report.txt"])
-            _, attachments = email_documents(eml_path, {"source_id": "src"}, Path(directory) / "attachments")
+            _, attachments = email_documents(
+                eml_path, {"source_id": "src"}, Path(directory) / "attachments"
+            )
 
             self.assertEqual(len(attachments), 2)
             self.assertEqual(len({a.name for a in attachments}), 2)
@@ -339,6 +339,7 @@ class PdfVisualDocumentTests(unittest.TestCase):
                 self.metadata = FakeChunkMetadata(orig_elements)
 
         import base64
+
         # Not valid image bytes -> PIL.Image.open raises -> ocr_text becomes ""
         bad_payload = base64.b64encode(b"not-a-real-image").decode()
         element = FakeImage(FakeElementMetadata(page_number=1, image_base64=bad_payload))
@@ -346,8 +347,9 @@ class PdfVisualDocumentTests(unittest.TestCase):
         chunk = FakeChunk([element])
 
         os.environ.pop("RAG_ENABLE_VISION", None)  # keep vision disabled too
-        with tempfile.TemporaryDirectory() as directory, mock.patch.dict(
-            os.environ, {"RAG_ARTIFACT_STORE": str(Path(directory) / "artifacts")}
+        with (
+            tempfile.TemporaryDirectory() as directory,
+            mock.patch.dict(os.environ, {"RAG_ARTIFACT_STORE": str(Path(directory) / "artifacts")}),
         ):
             documents = pdf_visual_documents([chunk], {"source_id": "src"})
 
@@ -376,9 +378,7 @@ class SourceStoreTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             original = Path(directory) / "note.txt"
             original.write_text("same content")
-            with mock.patch.dict(
-                os.environ, {"RAG_RAW_STORE": str(Path(directory) / "raw")}
-            ):
+            with mock.patch.dict(os.environ, {"RAG_RAW_STORE": str(Path(directory) / "raw")}):
                 source_id_1, path_1 = store_source(original)
                 source_id_2, path_2 = store_source(original)
         self.assertEqual(source_id_1, source_id_2)
@@ -401,24 +401,34 @@ class SourceStoreTests(unittest.TestCase):
 
 class ArtifactStoreTests(unittest.TestCase):
     def test_binary_artifact_is_content_addressed_and_persisted_outside_metadata(self):
-        with tempfile.TemporaryDirectory() as directory, mock.patch.dict(
-            os.environ, {"RAG_ARTIFACT_STORE": str(Path(directory) / "artifacts")}
+        with (
+            tempfile.TemporaryDirectory() as directory,
+            mock.patch.dict(os.environ, {"RAG_ARTIFACT_STORE": str(Path(directory) / "artifacts")}),
         ):
-            first = store_binary_artifact(b"image-bytes", "source-1", "pdf_embedded_image", ".png", "image/png")
-            second = store_binary_artifact(b"image-bytes", "source-1", "pdf_embedded_image", ".png", "image/png")
+            first = store_binary_artifact(
+                b"image-bytes", "source-1", "pdf_embedded_image", ".png", "image/png"
+            )
+            second = store_binary_artifact(
+                b"image-bytes", "source-1", "pdf_embedded_image", ".png", "image/png"
+            )
 
             self.assertEqual(first, second)
             self.assertEqual(Path(first["artifact_uri"]).read_bytes(), b"image-bytes")
             self.assertNotIn("image-bytes", first.values())
 
     def test_table_html_is_persisted_as_an_artifact(self):
-        with tempfile.TemporaryDirectory() as directory, mock.patch.dict(
-            os.environ, {"RAG_ARTIFACT_STORE": str(Path(directory) / "artifacts")}
+        with (
+            tempfile.TemporaryDirectory() as directory,
+            mock.patch.dict(os.environ, {"RAG_ARTIFACT_STORE": str(Path(directory) / "artifacts")}),
         ):
-            artifact = store_text_artifact("<table><tr><td>Q2</td></tr></table>", "source-1", "pdf_table")
+            artifact = store_text_artifact(
+                "<table><tr><td>Q2</td></tr></table>", "source-1", "pdf_table"
+            )
 
             self.assertEqual(artifact["artifact_mime_type"], "text/html")
-            self.assertEqual(Path(artifact["artifact_uri"]).read_text(), "<table><tr><td>Q2</td></tr></table>")
+            self.assertEqual(
+                Path(artifact["artifact_uri"]).read_text(), "<table><tr><td>Q2</td></tr></table>"
+            )
 
 
 class PipelineEndToEndTests(unittest.TestCase):
@@ -443,7 +453,7 @@ class PipelineEndToEndTests(unittest.TestCase):
             def fake_store(documents, collection_name="rag_docs"):
                 captured["documents"] = documents
                 captured["store_called_before_delete"] = "deleted_call" not in captured
-                return fake_ids[:len(documents)]
+                return fake_ids[: len(documents)]
 
             def fake_delete(collection_name, document_key, keep_ids):
                 captured["deleted_call"] = (collection_name, document_key, keep_ids)
@@ -452,8 +462,10 @@ class PipelineEndToEndTests(unittest.TestCase):
             with mock.patch.dict(os.environ, {"RAG_RAW_STORE": str(Path(directory) / "raw")}):
                 importlib.reload(source_store_module)
                 importlib.reload(pipeline_module)
-                with mock.patch.object(pipeline_module, "store_documents", fake_store), \
-                     mock.patch.object(pipeline_module, "delete_stale_versions", fake_delete):
+                with (
+                    mock.patch.object(pipeline_module, "store_documents", fake_store),
+                    mock.patch.object(pipeline_module, "delete_stale_versions", fake_delete),
+                ):
                     pipeline_module.ingest_file(str(src), collection_name="rag_docs_test")
 
             self.assertEqual(len(captured["documents"]), 1)
@@ -490,11 +502,15 @@ class PipelineEndToEndTests(unittest.TestCase):
             with mock.patch.dict(os.environ, {"RAG_RAW_STORE": str(Path(directory) / "raw")}):
                 importlib.reload(source_store_module)
                 importlib.reload(pipeline_module)
-                with mock.patch.object(pipeline_module, "store_documents", fake_store), \
-                     mock.patch.object(pipeline_module, "delete_stale_versions", fake_delete):
+                with (
+                    mock.patch.object(pipeline_module, "store_documents", fake_store),
+                    mock.patch.object(pipeline_module, "delete_stale_versions", fake_delete),
+                ):
                     pipeline_module.ingest_file(str(zip_path), collection_name="rag_docs_test")
 
-            document_keys = {m["document_key"] for m in stored_metadata if m["source_name"] == "dup.txt"}
+            document_keys = {
+                m["document_key"] for m in stored_metadata if m["source_name"] == "dup.txt"
+            }
             # Both archive members are named dup.txt but live in different
             # subfolders -- each must get its own logical identity, not
             # collide onto the shared "identity::dup.txt" document_id.

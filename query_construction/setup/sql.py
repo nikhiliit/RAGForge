@@ -14,7 +14,6 @@ import psycopg
 
 from settings import load_environment
 
-load_environment()
 logger = logging.getLogger(__name__)
 
 CUSTOMERS = [
@@ -102,11 +101,11 @@ def seed_data(cur, num_orders=40):
 
 
 def main():
+    load_environment()
     connection = os.environ["DATABASE_URL"]
-    with psycopg.connect(connection, autocommit=True) as conn:
-        with conn.cursor() as cur:
-            create_schema(cur)
-            seed_data(cur)
+    with psycopg.connect(connection, autocommit=True) as conn, conn.cursor() as cur:
+        create_schema(cur)
+        seed_data(cur)
     logger.info("Seeded customers, products, and orders")
 
 

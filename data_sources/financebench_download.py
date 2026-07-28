@@ -11,8 +11,7 @@ from data_sources.download import download_file, has_file_signature
 logger = logging.getLogger(__name__)
 
 DEFAULT_QUESTIONS_URL = (
-    "https://huggingface.co/datasets/PatronusAI/financebench/"
-    "resolve/main/financebench_merged.jsonl"
+    "https://huggingface.co/datasets/PatronusAI/financebench/resolve/main/financebench_merged.jsonl"
 )
 
 
@@ -31,9 +30,7 @@ def _is_pdf(path: Path) -> bool:
 
 def _read_questions(path: Path) -> list[dict]:
     rows = [
-        json.loads(line)
-        for line in path.read_text(encoding="utf-8").splitlines()
-        if line.strip()
+        json.loads(line) for line in path.read_text(encoding="utf-8").splitlines() if line.strip()
     ]
     if not rows:
         raise ValueError("FinanceBench questions file is empty")
@@ -87,10 +84,7 @@ def download_financebench(
         return document_id, "downloaded"
 
     with ThreadPoolExecutor(max_workers=max(1, workers)) as executor:
-        futures = {
-            executor.submit(acquire, item): item[0]
-            for item in documents.items()
-        }
+        futures = {executor.submit(acquire, item): item[0] for item in documents.items()}
         for index, future in enumerate(as_completed(futures), start=1):
             document_id = futures[future]
             try:

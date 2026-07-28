@@ -1,9 +1,10 @@
 """Download, prepare, ingest, and verify local datasets."""
 
 import argparse
+import hashlib
 import logging
 import os
-from dataclasses import dataclass
+from dataclasses import asdict, dataclass
 from pathlib import Path
 
 from data_sources.contracts import DatasetEndpoint
@@ -19,8 +20,9 @@ from data_sources.hotpotqa import (
     download_hotpotqa,
 )
 from data_sources.ingestion import ingest_dataset_resumable
-from settings import IngestionSettings
+from fingerprints import configuration_fingerprint
 from observability import configure_logging, configure_telemetry
+from settings import IngestionSettings
 
 
 @dataclass(frozen=True)
@@ -31,15 +33,20 @@ class Workflow:
     result_path: Path
 
 
-def _chunking_variant() -> str | None:
+def _file_identity(path: str) -> str:
+    source = Path(path).expanduser()
+    if not source.is_file():
+        return "missing"
+    digest = hashlib.sha256()
+    with source.open("rb") as handle:
+        for block in iter(lambda: handle.read(1024 * 1024), b""):
+            digest.update(block)
+    return digest.hexdigest()
+
+
+def _chunking_variant(dataset: str) -> str:
     settings = IngestionSettings.from_env()
-    if (
-        settings.chunking_strategy == "simple"
-        and settings.chunk_max_characters == 3000
-        and settings.chunk_overlap_chars == 200
-    ):
-        return None
-    variant = (
+    descriptive = (
         f"{settings.chunking_strategy}"
         f"_c{settings.chunk_max_characters}"
         f"_o{settings.chunk_overlap_chars}"
@@ -49,33 +56,68 @@ def _chunking_variant() -> str | None:
             ".",
             "_",
         )
-        variant += f"_p{percentile}"
-    return variant
+        descriptive += f"_p{percentile}"
+    dataset_configuration = (
+        {
+            "path": (
+                dataset_path := os.getenv(
+                    "HOTPOTQA_DATASET_PATH",
+                    "data/hotpotqa/hotpot_dev_distractor_v1.json",
+                )
+            ),
+            "source_checksum": _file_identity(dataset_path),
+            "limit": os.getenv("HOTPOTQA_EXAMPLE_LIMIT", "150"),
+            "seed": os.getenv("HOTPOTQA_SEED", "42"),
+        }
+        if dataset == "hotpotqa"
+        else {
+            "questions": (
+                questions_path := os.getenv(
+                    "FINANCEBENCH_QUESTIONS_PATH",
+                    "data/financebench/questions.jsonl",
+                )
+            ),
+            "questions_checksum": _file_identity(questions_path),
+            "pdfs": os.getenv(
+                "FINANCEBENCH_PDF_DIRECTORY",
+                "data/financebench/pdfs",
+            ),
+            "version": os.getenv("FINANCEBENCH_VERSION", "public"),
+        }
+    )
+    fingerprint = configuration_fingerprint(
+        {
+            "dataset": dataset,
+            "dataset_configuration": dataset_configuration,
+            "profile": os.getenv("RAG_PROFILE", "local_chroma_qwen"),
+            "ingestion": asdict(settings),
+        }
+    )[:12]
+    return f"{descriptive}_cfg{fingerprint}"
 
 
-def _variant_name(value: str) -> str:
-    variant = _chunking_variant()
-    return value if variant is None else f"{value}_{variant}"
+def _variant_name(value: str, variant: str) -> str:
+    return f"{value}_{variant}"
 
 
-def _variant_path(path: Path) -> Path:
-    variant = _chunking_variant()
-    if variant is None:
-        return path
+def _variant_path(path: Path, variant: str) -> Path:
     return path.with_name(f"{path.stem}_{variant}{path.suffix}")
 
 
 def _financebench_workflow() -> Workflow:
+    variant = _chunking_variant("financebench")
     questions = Path(
         os.getenv(
             "FINANCEBENCH_QUESTIONS_PATH",
             "data/financebench/questions.jsonl",
         )
     )
-    pdfs = Path(
-        os.getenv("FINANCEBENCH_PDF_DIRECTORY", "data/financebench/pdfs")
+    pdfs = Path(os.getenv("FINANCEBENCH_PDF_DIRECTORY", "data/financebench/pdfs"))
+    endpoint = FinanceBenchEndpoint(
+        questions,
+        pdfs,
+        version=os.getenv("FINANCEBENCH_VERSION", "public"),
     )
-    endpoint = FinanceBenchEndpoint(questions, pdfs)
     return Workflow(
         endpoint=endpoint,
         checkpoint_path=_variant_path(
@@ -84,13 +126,15 @@ def _financebench_workflow() -> Workflow:
                     "FINANCEBENCH_INGESTION_CHECKPOINT",
                     "data/financebench/ingestion.jsonl",
                 )
-            )
+            ),
+            variant,
         ),
         collection_name=_variant_name(
             os.getenv(
                 "FINANCEBENCH_COLLECTION",
                 "financebench_bge_v1",
-            )
+            ),
+            variant,
         ),
         result_path=_variant_path(
             Path(
@@ -98,7 +142,8 @@ def _financebench_workflow() -> Workflow:
                     "FINANCEBENCH_ABLATION_RESULTS",
                     "data/financebench/ablation_results.jsonl",
                 )
-            )
+            ),
+            variant,
         ),
     )
 
@@ -117,6 +162,7 @@ def _hotpotqa_endpoint() -> HotpotQaEndpoint:
 
 
 def _hotpotqa_workflow() -> Workflow:
+    variant = _chunking_variant("hotpotqa")
     return Workflow(
         endpoint=_hotpotqa_endpoint(),
         checkpoint_path=_variant_path(
@@ -125,13 +171,15 @@ def _hotpotqa_workflow() -> Workflow:
                     "HOTPOTQA_INGESTION_CHECKPOINT",
                     "data/hotpotqa/ingestion.jsonl",
                 )
-            )
+            ),
+            variant,
         ),
         collection_name=_variant_name(
             os.getenv(
                 "HOTPOTQA_COLLECTION",
                 "hotpotqa_bge_v1",
-            )
+            ),
+            variant,
         ),
         result_path=_variant_path(
             Path(
@@ -139,7 +187,8 @@ def _hotpotqa_workflow() -> Workflow:
                     "HOTPOTQA_ABLATION_RESULTS",
                     "data/hotpotqa/ablation_results.jsonl",
                 )
-            )
+            ),
+            variant,
         ),
     )
 
@@ -224,11 +273,13 @@ def _ingest(dataset: str, *, limit: int | None) -> int:
         f"scheduled={result.scheduled_documents} "
         f"completed={result.completed_documents} "
         f"skipped={result.skipped_documents} "
+        f"partial={len(result.partial_documents)} "
         f"failed={len(result.failed_documents)} "
         f"stored_vectors={result.stored_vectors}"
     )
-    if result.failed_documents:
-        print("failed_documents=" + ",".join(result.failed_documents))
+    incomplete = (*result.partial_documents, *result.failed_documents)
+    if incomplete:
+        print("incomplete_documents=" + ",".join(incomplete))
         return 1
     return 0
 
@@ -267,16 +318,13 @@ def _ablate(dataset: str, args: argparse.Namespace) -> int:
     from orchestration.factory import EnvironmentConfig, build_pipeline
     from orchestration.matrix import BASIC_RAG, build_pipeline_matrix
     from runner.ablation import AblationRunner
-    from runner.results import JsonlResultStore
     from runner.provenance import build_provenance
+    from runner.results import JsonlResultStore
 
     workflow = _workflow(dataset)
     manifest = workflow.endpoint.load_manifest()
     example_ids = (
-        tuple(
-            example.example_id
-            for example in manifest.examples[: args.question_limit]
-        )
+        tuple(example.example_id for example in manifest.examples[: args.question_limit])
         if args.question_limit is not None
         else None
     )
@@ -314,6 +362,7 @@ def _ablate(dataset: str, args: argparse.Namespace) -> int:
         )
 
     parameters = {
+        "collection_name": workflow.collection_name,
         "retrieval_k": int(os.getenv("RAG_RETRIEVAL_K", "10")),
         "candidate_k": int(os.getenv("RAG_CANDIDATE_K", "30")),
         "generation_top_n": int(os.getenv("RAG_GENERATION_TOP_N", "8")),
@@ -356,9 +405,7 @@ def _run(args: argparse.Namespace) -> int:
     if args.chunk_overlap_chars is not None:
         os.environ["CHUNK_OVERLAP_CHARS"] = str(args.chunk_overlap_chars)
     if args.semantic_breakpoint_percentile is not None:
-        os.environ["SEMANTIC_BREAKPOINT_PERCENTILE"] = str(
-            args.semantic_breakpoint_percentile
-        )
+        os.environ["SEMANTIC_BREAKPOINT_PERCENTILE"] = str(args.semantic_breakpoint_percentile)
     if args.action == "download":
         return _download(args.dataset, args)
     if args.action == "validate":

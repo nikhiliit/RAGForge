@@ -32,3 +32,7 @@ class GenerationMetrics:
     token_f1: float
     numeric_match: float | None
     answered: bool
+    abstained: bool = False
+    abstention_correct: float = 0.0
+    answerability_accuracy: float = 0.0
+    benchmark: str = "generic"

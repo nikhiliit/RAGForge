@@ -18,6 +18,7 @@ import rag_types.multi_query as multi_query
 import rag_types.rag_fusion as rag_fusion
 import rag_types.step_back as step_back
 from rag_types.retrieval import retrieve_all
+from usage import UsageCounter, track_usage
 
 
 def _doc(text):
@@ -45,14 +46,24 @@ class FakeLLM:
         self._questions = questions
         self._text = text
 
-    def with_structured_output(self, model):
+    def with_structured_output(self, model, **kwargs):
         outer = self
 
         class _Structured:
             def invoke(self, prompt):
                 if outer._queries is not None:
-                    return SimpleNamespace(queries=outer._queries)
-                return SimpleNamespace(questions=outer._questions)
+                    parsed = SimpleNamespace(queries=outer._queries)
+                else:
+                    parsed = SimpleNamespace(questions=outer._questions)
+                if kwargs.get("include_raw"):
+                    return {
+                        "raw": SimpleNamespace(
+                            usage_metadata={"input_tokens": 7, "output_tokens": 3}
+                        ),
+                        "parsed": parsed,
+                        "parsing_error": None,
+                    }
+                return parsed
 
         return _Structured()
 
@@ -79,13 +90,26 @@ class RetrieveAllTests(unittest.TestCase):
 
 
 class MultiQueryRunTests(unittest.TestCase):
+    def test_records_usage_from_the_raw_structured_output_message(self):
+        counter = UsageCounter()
+        with track_usage(counter):
+            queries = multi_query.generate_queries("original", FakeLLM(queries=["v1"]))
+
+        self.assertEqual(queries, ["v1"])
+        usage = counter.snapshot()
+        self.assertEqual(usage.model_calls, 1)
+        self.assertEqual(usage.input_tokens, 7)
+        self.assertEqual(usage.output_tokens, 3)
+
     def test_carries_forward_raw_per_query_results_uncombined(self):
         llm = FakeLLM(queries=["v1", "v2"])
-        retriever = FakeRetriever({
-            "original": [_doc("o1"), _doc("dup")],
-            "v1": [_doc("v1-doc"), _doc("dup")],
-            "v2": [_doc("v2-doc")],
-        })
+        retriever = FakeRetriever(
+            {
+                "original": [_doc("o1"), _doc("dup")],
+                "v1": [_doc("v1-doc"), _doc("dup")],
+                "v2": [_doc("v2-doc")],
+            }
+        )
         result = multi_query.run("original", llm, retriever)
 
         self.assertEqual(result["queries"], ["original", "v1", "v2"])
@@ -99,10 +123,12 @@ class MultiQueryRunTests(unittest.TestCase):
 class RagFusionRunTests(unittest.TestCase):
     def test_carries_forward_raw_per_query_results_uncombined(self):
         llm = FakeLLM(queries=["v1"])
-        retriever = FakeRetriever({
-            "original": [_doc("common")],
-            "v1": [_doc("common"), _doc("only-in-v1")],
-        })
+        retriever = FakeRetriever(
+            {
+                "original": [_doc("common")],
+                "v1": [_doc("common"), _doc("only-in-v1")],
+            }
+        )
         result = rag_fusion.run("original", llm, retriever)
 
         self.assertEqual(result["queries"], ["original", "v1"])
@@ -111,10 +137,12 @@ class RagFusionRunTests(unittest.TestCase):
 
     def test_also_returns_a_fused_deduplicated_ranking(self):
         llm = FakeLLM(queries=["v1"])
-        retriever = FakeRetriever({
-            "original": [_doc("common")],
-            "v1": [_doc("common"), _doc("only-in-v1")],
-        })
+        retriever = FakeRetriever(
+            {
+                "original": [_doc("common")],
+                "v1": [_doc("common"), _doc("only-in-v1")],
+            }
+        )
         result = rag_fusion.run("original", llm, retriever)
 
         # "common" appears in both lists (rank 1 in each) and should be
@@ -172,10 +200,12 @@ class DirectRunTests(unittest.TestCase):
 class StepBackRunTests(unittest.TestCase):
     def test_retrieves_both_original_and_step_back_question_uncombined(self):
         llm = FakeLLM(text="broader question")
-        retriever = FakeRetriever({
-            "original": [_doc("o1")],
-            "broader question": [_doc("b1")],
-        })
+        retriever = FakeRetriever(
+            {
+                "original": [_doc("o1")],
+                "broader question": [_doc("b1")],
+            }
+        )
         result = step_back.run("original", llm, retriever)
         self.assertEqual(result["queries"], ["original", "broader question"])
         self.assertEqual(len(result["retrieved"]), 2)

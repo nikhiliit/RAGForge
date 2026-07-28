@@ -1,29 +1,29 @@
 """Retrieve with multiple query rewrites."""
 
 import logging
-from typing import List
+from typing import Any
 
 from pydantic import BaseModel
 
-from rag_types.retrieval import retrieve_all
+from contracts import LanguageModel, Retriever
 from prompting import get_prompt
+from rag_types.retrieval import retrieve_all
+from rag_types.structured import invoke_structured
 
 logger = logging.getLogger(__name__)
-MULTI_QUERY_PROMPT = get_prompt("multi_query").user_template
 
 
 class MultiQueries(BaseModel):
-    queries: List[str]
+    queries: list[str]
 
 
-def generate_queries(question, llm, n=4):
-    structured_llm = llm.with_structured_output(MultiQueries)
+def generate_queries(question: str, llm: LanguageModel, n: int = 4) -> list[str]:
     prompt = get_prompt("multi_query").render_user(question=question, n=n)
-    response = structured_llm.invoke(prompt)
+    response = invoke_structured(llm, MultiQueries, prompt)
     return response.queries
 
 
-def run(question, llm, retriever, n=4):
+def run(question: str, llm: LanguageModel, retriever: Retriever, n: int = 4) -> dict[str, Any]:
     queries = generate_queries(question, llm, n=n)
     logger.debug("Generated %d query variations", len(queries))
 

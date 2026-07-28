@@ -5,6 +5,7 @@ import subprocess
 from importlib.metadata import PackageNotFoundError, version
 from typing import Any
 
+from fingerprints import configuration_fingerprint
 from prompting.registry import prompt_manifest
 
 
@@ -47,10 +48,12 @@ def build_provenance(
     runtime_payload = (
         runtime.as_dict()
         if runtime is not None and hasattr(runtime, "as_dict")
-        else {"profile": str(runtime)} if runtime is not None else {}
+        else {"profile": str(runtime)}
+        if runtime is not None
+        else {}
     )
-    return {
-        "schema_version": "1.0",
+    payload = {
+        "schema_version": "1.1",
         "dataset": {"id": dataset_id, "version": dataset_version},
         "package_version": _package_version(),
         "code_revision": _code_revision(),
@@ -59,3 +62,12 @@ def build_provenance(
         "parameters": dict(parameters or {}),
         "prompts": prompt_manifest(tasks),
     }
+    payload["configuration_fingerprint"] = configuration_fingerprint(
+        {
+            "dataset": payload["dataset"],
+            "runtime": payload["runtime"],
+            "parameters": payload["parameters"],
+            "prompts": payload["prompts"],
+        }
+    )
+    return payload

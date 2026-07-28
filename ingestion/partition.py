@@ -6,10 +6,16 @@ from pathlib import Path
 
 import filetype
 
-from ingestion.types import IMAGE_EXTENSIONS, PDF_EXTENSIONS, SUPPORTED_EXTENSIONS, supported_extensions
+from ingestion.types import (
+    IMAGE_EXTENSIONS,
+    PDF_EXTENSIONS,
+    SUPPORTED_EXTENSIONS,
+    supported_extensions,
+)
 from settings import IngestionSettings
 
 logger = logging.getLogger(__name__)
+
 
 def detect_mime_type(file_path):
     """Inspect binary signatures where possible; do not trust extensions alone."""
@@ -29,6 +35,7 @@ def _partition_document_impl(file_path):
 
     if extension in PDF_EXTENSIONS:
         from unstructured.partition.pdf import partition_pdf
+
         elements = partition_pdf(
             filename=str(path),
             strategy="hi_res",
@@ -38,9 +45,11 @@ def _partition_document_impl(file_path):
         )
     elif extension in IMAGE_EXTENSIONS:
         from unstructured.partition.image import partition_image
+
         elements = partition_image(filename=str(path), strategy="ocr_only")
     else:
         from unstructured.partition.auto import partition
+
         elements = partition(filename=str(path))
 
     logger.debug("Partitioned %s into %d elements", path.name, len(elements))
@@ -81,9 +90,7 @@ def partition_document(file_path):
     if not parent.poll(settings.parser_timeout_seconds):
         process.terminate()
         process.join(timeout=5)
-        raise TimeoutError(
-            f"Document parser exceeded {settings.parser_timeout_seconds} seconds"
-        )
+        raise TimeoutError(f"Document parser exceeded {settings.parser_timeout_seconds} seconds")
     payload = parent.recv()
     process.join(timeout=5)
     if payload[0] == "error":

@@ -6,9 +6,7 @@ from pathlib import Path
 from ingestion.builders.common import DocumentKind, create_document
 from settings import IngestionSettings
 
-VISUAL_KIND = DocumentKind(
-    "image_description", "image", "standalone_image", "vision_caption"
-)
+VISUAL_KIND = DocumentKind("image_description", "image", "standalone_image", "vision_caption")
 
 
 def visual_description_from_bytes(image_bytes, mime, metadata, settings=None):
@@ -18,12 +16,21 @@ def visual_description_from_bytes(image_bytes, mime, metadata, settings=None):
         return None
     image = base64.b64encode(image_bytes).decode()
     from openai import OpenAI
+
     response = OpenAI().chat.completions.create(
         model=settings.vision_model,
-        messages=[{"role": "user", "content": [
-            {"type": "text", "text": "Describe this image for retrieval. Include visible text, charts, labels, entities, and key relationships."},
-            {"type": "image_url", "image_url": {"url": f"data:{mime};base64,{image}"}},
-        ]}],
+        messages=[
+            {
+                "role": "user",
+                "content": [
+                    {
+                        "type": "text",
+                        "text": "Describe this image for retrieval. Include visible text, charts, labels, entities, and key relationships.",
+                    },
+                    {"type": "image_url", "image_url": {"url": f"data:{mime};base64,{image}"}},
+                ],
+            }
+        ],
     )
     content = response.choices[0].message.content or ""
     return create_document(content, VISUAL_KIND, metadata) if content.strip() else None

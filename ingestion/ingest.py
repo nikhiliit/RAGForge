@@ -4,13 +4,19 @@ import logging
 from pathlib import Path
 from typing import Any
 
-from contracts import IngestionResult, PreparedIngestion
+from contracts import (
+    AttachmentFailure,
+    ChunkMetadata,
+    IngestionResult,
+    IngestionStatus,
+    PreparedIngestion,
+)
 from exceptions import ConfigurationError, IngestionLimitError
 from ingestion.builders.base import BuilderContext
 from ingestion.builders.pdf_visual import pdf_visual_documents
 from ingestion.builders.registry import get_builder
-from ingestion.builders.vision import visual_description_document
 from ingestion.builders.text import enforce_max_characters
+from ingestion.builders.vision import visual_description_document
 from ingestion.chunking import chunks_to_documents, create_chunks
 from ingestion.identity import document_key_for_identity
 from ingestion.partition import detect_mime_type, partition_document
@@ -59,10 +65,14 @@ def _enforce_builder_limits(documents, settings):
             if len(parts) > 1:
                 metadata["structure_part"] = part_index + 1
                 metadata["structure_part_count"] = len(parts)
-            limited.append(document.model_copy(update={
-                "page_content": content,
-                "metadata": metadata,
-            }))
+            limited.append(
+                document.model_copy(
+                    update={
+                        "page_content": content,
+                        "metadata": metadata,
+                    }
+                )
+            )
     return limited
 
 
@@ -73,8 +83,10 @@ def prepare_file(
     document_id: str | None = None,
     embedding_model: Any = None,
     tenant_id: str | None = None,
+    settings: IngestionSettings | None = None,
 ) -> PreparedIngestion:
     """Parse one file without writing vectors."""
+    settings = settings or IngestionSettings.from_env()
     identity = document_id or str(Path(file_path).expanduser().resolve())
     document_key = document_key_for_identity(identity)
     source_id, stored_path = store_source(file_path)
@@ -82,7 +94,7 @@ def prepare_file(
     mime_type = detect_mime_type(stored_path)
     _warn_if_mime_mismatch(extension, mime_type)
 
-    metadata: dict[str, Any] = {
+    metadata: ChunkMetadata = {
         "document_id": identity,
         "source_id": source_id,
         "parent_source_id": parent_source_id,
@@ -106,17 +118,14 @@ def prepare_file(
     elif builder := get_builder(extension):
         result = builder(
             stored_path,
-            metadata,
+            dict(metadata),
             BuilderContext(
-                settings=IngestionSettings.from_env(),
+                settings=settings,
                 attachment_directory=stored_path.parent / "attachments",
                 embedding_model=embedding_model,
             ),
         )
-        documents = _enforce_builder_limits(
-            list(result.documents),
-            IngestionSettings.from_env(),
-        )
+        documents = _enforce_builder_limits(list(result.documents), settings)
         attachments = list(result.attachments)
     else:
         chunks = create_chunks(
@@ -197,13 +206,16 @@ def ingest_file(
     profile: Any = None,
     embedding_model: Any = None,
     tenant_id: str | None = None,
+    settings: IngestionSettings | None = None,
 ) -> IngestionResult:
     """Prepare and persist a file and its attachments."""
-    if depth > IngestionSettings.from_env().max_depth:
+    # Resolve settings once at the top-level call and thread them through the
+    # attachment recursion so one ingest sees one consistent configuration.
+    settings = settings or IngestionSettings.from_env()
+    if depth > settings.max_depth:
         raise IngestionLimitError("Maximum attachment depth exceeded")
 
     logger.debug("Ingesting %s into %s", file_path, collection_name)
-    settings = IngestionSettings.from_env()
     if settings.chunking_strategy == "semantic" and embedding_model is None:
         if profile is None:
             raise ConfigurationError(
@@ -217,6 +229,7 @@ def ingest_file(
         document_id=document_id,
         embedding_model=embedding_model,
         tenant_id=tenant_id,
+        settings=settings,
     )
     stored_ids = persist_prepared(
         prepared,
@@ -226,6 +239,7 @@ def ingest_file(
     )
 
     attachment_results = []
+    attachment_failures = []
     for attachment in prepared.attachments:
         try:
             relative_name = (
@@ -243,14 +257,28 @@ def ingest_file(
                     profile=profile,
                     embedding_model=embedding_model,
                     tenant_id=tenant_id,
+                    settings=settings,
                 )
             )
         except (ValueError, FileNotFoundError) as exc:
             logger.warning("Skipping attachment %s: %s", attachment.name, exc)
+            attachment_failures.append(
+                AttachmentFailure(
+                    attachment=str(attachment),
+                    exception_type=type(exc).__name__,
+                    message=str(exc),
+                )
+            )
+
+    partial = bool(attachment_failures) or any(
+        result.status is IngestionStatus.PARTIAL for result in attachment_results
+    )
 
     return IngestionResult(
         source_id=prepared.source_id,
         document_key=prepared.document_key,
         stored_ids=stored_ids,
         attachment_results=tuple(attachment_results),
+        status=IngestionStatus.PARTIAL if partial else IngestionStatus.COMPLETE,
+        attachment_failures=tuple(attachment_failures),
     )

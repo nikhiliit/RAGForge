@@ -22,12 +22,18 @@ class RuntimeProfileTests(unittest.TestCase):
         local = get_runtime_profile("local_chroma_qwen")
         cloud = get_runtime_profile("cloud_a100_qwen")
 
-        self.assertEqual((api.vector_backend, api.embedding_backend, api.llm_backend),
-                         ("pgvector", "openai", "openai"))
-        self.assertEqual((local.vector_backend, local.embedding_backend, local.llm_backend),
-                         ("chroma", "vllm", "vllm"))
-        self.assertEqual((cloud.vector_backend, cloud.embedding_backend, cloud.llm_backend),
-                         ("chroma", "vllm", "vllm"))
+        self.assertEqual(
+            (api.vector_backend, api.embedding_backend, api.llm_backend),
+            ("pgvector", "openai", "openai"),
+        )
+        self.assertEqual(
+            (local.vector_backend, local.embedding_backend, local.llm_backend),
+            ("chroma", "vllm", "vllm"),
+        )
+        self.assertEqual(
+            (cloud.vector_backend, cloud.embedding_backend, cloud.llm_backend),
+            ("chroma", "vllm", "vllm"),
+        )
         self.assertTrue(local.embedding_base_url)
         self.assertTrue(cloud.llm_base_url)
         self.assertTrue(cloud.judge_base_url)
@@ -73,9 +79,18 @@ class ChromaBackendTests(unittest.TestCase):
     def test_persistent_store_supports_scope_retrieval_and_stale_cleanup(self):
         embedding = DeterministicFakeEmbedding(size=16)
         documents = [
-            Document(page_content="Delaware governing law", metadata={"document_key": "a", "source_id": "a1"}),
-            Document(page_content="Company A and Company B", metadata={"document_key": "a", "source_id": "a2"}),
-            Document(page_content="California governing law", metadata={"document_key": "b", "source_id": "b1"}),
+            Document(
+                page_content="Delaware governing law",
+                metadata={"document_key": "a", "source_id": "a1"},
+            ),
+            Document(
+                page_content="Company A and Company B",
+                metadata={"document_key": "a", "source_id": "a2"},
+            ),
+            Document(
+                page_content="California governing law",
+                metadata={"document_key": "b", "source_id": "b1"},
+            ),
         ]
         with tempfile.TemporaryDirectory() as directory:
             ids = store_documents(documents, "cuad_local_test", embedding, directory)
@@ -84,16 +99,16 @@ class ChromaBackendTests(unittest.TestCase):
                 "cuad_local_test", 5, embedding, {"document_key": "a"}, directory
             )
             retrieved = retriever.invoke("governing law")
-            deleted = delete_stale_versions(
-                "cuad_local_test", "a", [ids[0]], embedding, directory
-            )
+            deleted = delete_stale_versions("cuad_local_test", "a", [ids[0]], embedding, directory)
             remaining = get_all_documents("cuad_local_test", {"document_key": "a"}, directory)
 
         self.assertEqual(len(scoped), 2)
         self.assertTrue(retrieved)
         self.assertTrue(all(document.metadata["document_key"] == "a" for document in retrieved))
         self.assertEqual(deleted, 1)
-        self.assertEqual([document.page_content for document in remaining], ["Delaware governing law"])
+        self.assertEqual(
+            [document.page_content for document in remaining], ["Delaware governing law"]
+        )
 
 
 if __name__ == "__main__":
