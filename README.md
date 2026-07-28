@@ -115,10 +115,6 @@ Keep this running in terminal 1:
 ```bash
 conda activate rag_vllm
 ./scripts/vllm_embedding_server.sh
-VLLM_EMBEDDING_MAX_MODEL_LEN=8192 \
-VLLM_EMBEDDING_GPU_MEMORY_UTILIZATION=0.15 \
-./scripts/vllm_embedding_server.sh
-
 ```
 
 This serves `Qwen/Qwen3-VL-Embedding-2B` on port `8001`.
@@ -303,11 +299,11 @@ instead of opening a new terminal for each. Both servers share the
 conda activate rag_vllm
 
 # embedding server only, backgrounded
-VLLM_EMBEDDING_MAX_MODEL_LEN=8192 VLLM_EMBEDDING_GPU_MEMORY_UTILIZATION=0.15 \
+VLLM_EMBEDDING_MAX_MODEL_LEN=8192 VLLM_EMBEDDING_GPU_MEMORY_UTILIZATION=0.20 \
   ./scripts/vllm_manage.sh embedding
 
 # both servers, backgrounded
-VLLM_EMBEDDING_MAX_MODEL_LEN=8192 VLLM_EMBEDDING_GPU_MEMORY_UTILIZATION=0.15 \
+VLLM_EMBEDDING_MAX_MODEL_LEN=8192 VLLM_EMBEDDING_GPU_MEMORY_UTILIZATION=0.20 \
 VLLM_LLM_GPU_MEMORY_UTILIZATION=0.75 \
   ./scripts/vllm_manage.sh both
 
@@ -324,6 +320,14 @@ worker processes, so it reliably stops both servers even if a server spawned
 extra engine-core subprocesses. Once the servers are backgrounded, the same
 terminal is free to `conda activate agentic_ai` and run ingestion/ablation
 commands.
+
+`both` waits for the embedding server's `/v1/models` endpoint to respond
+before starting the generation server, since starting both concurrently lets
+them race for GPU memory during startup profiling and can starve the
+embedding server's KV-cache allocation. `0.20` GPU utilization for the
+embedding server is a tested minimum on an 80GB A100 with the generation
+server also loaded at `0.75`; a lower value such as `0.15` failed with
+`No available memory for the cache blocks`.
 
 ## Module examples
 

@@ -30,6 +30,28 @@ start_embedding() {
   echo "Embedding server pid $(cat "$embedding_pid_file")"
 }
 
+wait_for_embedding() {
+  local host="${VLLM_EMBEDDING_HOST:-127.0.0.1}"
+  local port="${VLLM_EMBEDDING_PORT:-8001}"
+  local url="http://${host}:${port}/v1/models"
+  local timeout_seconds="${VLLM_EMBEDDING_STARTUP_TIMEOUT:-300}"
+  local waited=0
+  echo "Waiting for embedding server to become ready at $url (timeout ${timeout_seconds}s)..."
+  while ! curl -sf --max-time 2 "$url" >/dev/null 2>&1; do
+    if ! is_running "$embedding_pid_file"; then
+      echo "Embedding server exited before becoming ready. Check $log_dir/embedding.log" >&2
+      return 1
+    fi
+    if (( waited >= timeout_seconds )); then
+      echo "Timed out after ${timeout_seconds}s waiting for embedding server. Check $log_dir/embedding.log" >&2
+      return 1
+    fi
+    sleep 2
+    waited=$((waited + 2))
+  done
+  echo "Embedding server is ready."
+}
+
 start_generation() {
   if is_running "$generation_pid_file"; then
     echo "Generation server already running (pid $(cat "$generation_pid_file"))"
@@ -83,7 +105,16 @@ case "${1:-}" in
     ;;
   both)
     start_embedding
-    start_generation
+    # Wait for the embedding server to finish loading before starting
+    # generation - launching both concurrently lets them race for GPU
+    # memory during startup profiling, which can starve the embedding
+    # server's KV-cache allocation and crash it.
+    if wait_for_embedding; then
+      start_generation
+    else
+      echo "Not starting generation server because the embedding server did not become ready." >&2
+      exit 1
+    fi
     ;;
   stop)
     stop_all

@@ -9,3 +9,5 @@ __pycache__/
 *.sqlite3
 *.jsonl
 data/
+.vllm_logs/
+.vllm_pids/
