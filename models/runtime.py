@@ -26,7 +26,8 @@ class RuntimeProfile:
 
 
 def _profiles():
-    vllm_llm_model = value("VLLM_LLM_MODEL", "Qwen/Qwen3-14B")
+    vllm_llm_model = value("VLLM_LLM_MODEL", "Qwen/Qwen3-8B")
+    vllm_judge_model = value("VLLM_JUDGE_MODEL", "Qwen/Qwen3-2B")
     vllm_embedding_model = value(
         "VLLM_EMBEDDING_MODEL",
         "Qwen/Qwen3-VL-Embedding-2B",
@@ -50,7 +51,7 @@ def _profiles():
             llm_backend="vllm",
             llm_model=vllm_llm_model,
             judge_backend="vllm",
-            judge_model=value("VLLM_JUDGE_MODEL", vllm_llm_model),
+            judge_model=vllm_judge_model,
             chroma_persist_directory=value("CHROMA_PERSIST_DIRECTORY", "data/chroma"),
             embedding_base_url=value(
                 "VLLM_EMBEDDING_BASE_URL",
@@ -59,7 +60,7 @@ def _profiles():
             llm_base_url=value("VLLM_BASE_URL", "http://localhost:8000/v1"),
             judge_base_url=value(
                 "VLLM_JUDGE_BASE_URL",
-                value("VLLM_BASE_URL", "http://localhost:8000/v1"),
+                "http://localhost:8002/v1",
             ),
         ),
         "cloud_a100_qwen": RuntimeProfile(
@@ -70,14 +71,14 @@ def _profiles():
             llm_backend="vllm",
             llm_model=vllm_llm_model,
             judge_backend="vllm",
-            judge_model=value("VLLM_JUDGE_MODEL", "Qwen/Qwen3-VL-2B-Instruct"),
+            judge_model=vllm_judge_model,
             chroma_persist_directory=value("CHROMA_PERSIST_DIRECTORY", "data/chroma"),
             embedding_base_url=value(
                 "VLLM_EMBEDDING_BASE_URL",
-                "http://localhost:8002/v1",
+                "http://localhost:8001/v1",
             ),
             llm_base_url=value("VLLM_BASE_URL", "http://localhost:8000/v1"),
-            judge_base_url=value("VLLM_JUDGE_BASE_URL", "http://localhost:8001/v1"),
+            judge_base_url=value("VLLM_JUDGE_BASE_URL", "http://localhost:8002/v1"),
         ),
     }
 

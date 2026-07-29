@@ -42,6 +42,46 @@ def _evaluate_documents(
     text_count = sum(bool(item.text) for item in evidence)
     document_count = len({item.document_id for item in evidence})
 
+    relevant_positions: list[tuple[int, int]] = []
+    cumulative_relevant = 0
+    use_text_relevance = bool(text_count)
+    for rank, document in enumerate(documents, start=1):
+        is_relevant = bool(
+            matches[id(document)].text
+            if use_text_relevance
+            else matches[id(document)].document
+        )
+        if is_relevant:
+            cumulative_relevant += 1
+            relevant_positions.append((rank, cumulative_relevant))
+    context_precision = (
+        sum(relevant / rank for rank, relevant in relevant_positions) / len(relevant_positions)
+        if relevant_positions
+        else 0.0
+    )
+
+    retrieved_context = "\n\n".join(document.content for document in documents)
+    supported_context_evidence = {
+        index
+        for index, reference in enumerate(evidence)
+        if (
+            reference.text
+            and matcher.supports_text(retrieved_context, reference.text)
+        )
+        or (
+            not reference.text
+            and any(
+                document.document_id == reference.document_id
+                for document in documents
+            )
+        )
+    }
+    context_recall = (
+        len(supported_context_evidence) / len(evidence)
+        if evidence
+        else None
+    )
+
     return RetrievalMetrics(
         document=_ranking_metrics(
             documents,
@@ -81,6 +121,8 @@ def _evaluate_documents(
                 }
             )
         ),
+        context_precision=context_precision if evidence else None,
+        context_recall=context_recall,
     )
 
 

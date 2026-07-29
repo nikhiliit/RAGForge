@@ -68,8 +68,9 @@ The default runtime profile uses OpenAI and PGVector. Set
 `RAG_PROFILE=local_chroma_qwen` for vLLM and Chroma, or
 `RAG_PROFILE=cloud_a100_qwen` for independently deployed vLLM services.
 
-The local profile uses `Qwen/Qwen3-14B`,
-`Qwen/Qwen3-VL-Embedding-2B`, and the Python-hosted
+The local profile uses `Qwen/Qwen3-8B` for generation,
+`Qwen/Qwen3-2B` for evaluation judging, `Qwen/Qwen3-VL-Embedding-2B` for
+embeddings, and the Python-hosted
 `cross-encoder/ms-marco-MiniLM-L-6-v2` reranker.
 
 ## End-to-end local workflow
@@ -219,9 +220,16 @@ conda activate rag_vllm
 ./scripts/vllm_generation_server.sh
 ```
 
-This serves `Qwen/Qwen3-14B` on port `8000`. The configured judge endpoint is
-also port `8000`, although the current evaluation metrics are deterministic and
-do not call an LLM judge. The reranker remains the local
+This serves `Qwen/Qwen3-8B` on port `8000`. Start the separate judge server in
+terminal 4:
+
+```bash
+conda activate rag_vllm
+./scripts/vllm_judge_server.sh
+```
+
+The judge serves `Qwen/Qwen3-2B` on port `8002`. The ablation evaluator uses it
+for Faithfulness and Answer Relevance. The reranker remains the local
 `cross-encoder/ms-marco-MiniLM-L-6-v2` Python model.
 
 ### 7. Test retrieval and generation
@@ -283,15 +291,18 @@ When using separate GPUs:
 ```bash
 CUDA_VISIBLE_DEVICES=0 ./scripts/vllm_embedding_server.sh
 CUDA_VISIBLE_DEVICES=1 ./scripts/vllm_generation_server.sh
+CUDA_VISIBLE_DEVICES=2 ./scripts/vllm_judge_server.sh
 ```
 
-Both models generally cannot run together on a single 8 GB GPU. Use separate
-GPUs, remote endpoints, or a compatible quantized Qwen3-14B checkpoint.
+The embedding, generation, and judge servers are separate vLLM processes.
+Prefer separate GPUs; if they share a GPU, lower each process's memory
+utilization and expect lower throughput. Use the role-specific
+`VLLM_*_CUDA_VISIBLE_DEVICES` variables when launching through the manager.
 
-### Running both servers from a single terminal
+### Running all vLLM servers from a single terminal
 
 If only one terminal is available, use `scripts/vllm_manage.sh` to launch the
-embedding server, the generation server, or both as background processes
+embedding server, the generation server, or the judge as background processes
 instead of opening a new terminal for each. Both servers share the
 `rag_vllm` environment:
 
@@ -302,10 +313,14 @@ conda activate rag_vllm
 VLLM_EMBEDDING_MAX_MODEL_LEN=8192 VLLM_EMBEDDING_GPU_MEMORY_UTILIZATION=0.20 \
   ./scripts/vllm_manage.sh embedding
 
-# both servers, backgrounded
+# all three servers, backgrounded
 VLLM_EMBEDDING_MAX_MODEL_LEN=8192 VLLM_EMBEDDING_GPU_MEMORY_UTILIZATION=0.20 \
-VLLM_LLM_GPU_MEMORY_UTILIZATION=0.75 \
+VLLM_LLM_MODEL=Qwen/Qwen3-8B VLLM_LLM_GPU_MEMORY_UTILIZATION=0.75 \
+VLLM_JUDGE_MODEL=Qwen/Qwen3-2B VLLM_JUDGE_GPU_MEMORY_UTILIZATION=0.25 \
   ./scripts/vllm_manage.sh both
+
+# judge only, if embedding and generation are already running
+./scripts/vllm_manage.sh judge
 
 # check what is running
 ./scripts/vllm_manage.sh status
@@ -314,20 +329,19 @@ VLLM_LLM_GPU_MEMORY_UTILIZATION=0.75 \
 ./scripts/vllm_manage.sh stop
 ```
 
-Logs are written to `.vllm_logs/embedding.log` and `.vllm_logs/generation.log`;
-PIDs are tracked in `.vllm_pids/`. `stop` also sweeps any stray `vllm serve`
+Logs are written to `.vllm_logs/embedding.log`, `.vllm_logs/generation.log`,
+and `.vllm_logs/judge.log`; PIDs are tracked in `.vllm_pids/`. `stop` also sweeps any stray `vllm serve`
 worker processes, so it reliably stops both servers even if a server spawned
 extra engine-core subprocesses. Once the servers are backgrounded, the same
 terminal is free to `conda activate agentic_ai` and run ingestion/ablation
 commands.
 
 `both` waits for the embedding server's `/v1/models` endpoint to respond
-before starting the generation server, since starting both concurrently lets
+before starting generation and the judge, since starting all three concurrently lets
 them race for GPU memory during startup profiling and can starve the
 embedding server's KV-cache allocation. `0.20` GPU utilization for the
-embedding server is a tested minimum on an 80GB A100 with the generation
-server also loaded at `0.75`; a lower value such as `0.15` failed with
-`No available memory for the cache blocks`.
+embedding server, `0.75` for Qwen3-8B, and `0.25` for Qwen3-2B are starting
+points, not universal limits; adjust them for the available GPU memory.
 
 ## Module examples
 
@@ -422,8 +436,11 @@ next to the JSONL file provides transactional resume indexing.
 Summarize a result file with:
 
 ```bash
-ragforge-results data/hotpotqa/ablation_results.jsonl --top 10
+ragforge-results data/hotpotqa/ablation_results.jsonl
 ```
+
+The summary includes one aggregate row for every pipeline configuration. Use
+`--top 10` when only the ten highest-token-F1 configurations are needed.
 
 Hybrid BM25 indexes are cached per collection and invalidated after ingestion.
 Set `RAG_INGESTION_WORKERS` for bounded parallel ingestion,

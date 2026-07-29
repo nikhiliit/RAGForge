@@ -61,7 +61,8 @@ bootstrap() {
   "$runtime_python" -m pip install --upgrade pip
   "$runtime_python" -m pip install -r "$project_root/dependencies/requirements.txt"
   echo "Python: $runtime_python"
-  echo "LLM: ${VLLM_LLM_MODEL:-Qwen/Qwen3-14B}"
+  echo "LLM: ${VLLM_LLM_MODEL:-Qwen/Qwen3-8B}"
+  echo "Judge: ${VLLM_JUDGE_MODEL:-Qwen/Qwen3-2B}"
   echo "Embedding: ${VLLM_EMBEDDING_MODEL:-Qwen/Qwen3-VL-Embedding-2B}"
   echo "Reranker: ${RERANK_MODEL:-cross-encoder/ms-marco-MiniLM-L-6-v2}"
   echo "Install the vLLM server separately with: pip install -r dependencies/vllm.txt"
@@ -89,6 +90,8 @@ run_workflow() {
         "${VLLM_EMBEDDING_BASE_URL:-http://localhost:8001/v1}"
       require_endpoint "vLLM generation server" \
         "${VLLM_BASE_URL:-http://localhost:8000/v1}"
+      require_endpoint "vLLM judge server" \
+        "${VLLM_JUDGE_BASE_URL:-http://localhost:8002/v1}"
       ;;
   esac
   "$runtime_python" -m data_sources.orchestration "$dataset" "$@"

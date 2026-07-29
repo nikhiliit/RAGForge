@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# Background launcher/stopper for the vLLM embedding and generation servers,
-# so both can be run from a single terminal.
+# Background launcher/stopper for the vLLM embedding, generation, and judge
+# servers, so the complete local stack can be run from a single terminal.
 
 set -euo pipefail
 
@@ -13,6 +13,7 @@ mkdir -p "$pid_dir" "$log_dir"
 
 embedding_pid_file="$pid_dir/embedding.pid"
 generation_pid_file="$pid_dir/generation.pid"
+judge_pid_file="$pid_dir/judge.pid"
 
 is_running() {
   local pid_file="$1"
@@ -63,9 +64,20 @@ start_generation() {
   echo "Generation server pid $(cat "$generation_pid_file")"
 }
 
+start_judge() {
+  if is_running "$judge_pid_file"; then
+    echo "Judge server already running (pid $(cat "$judge_pid_file"))"
+    return
+  fi
+  echo "Starting judge server (log: $log_dir/judge.log)..."
+  nohup ./scripts/vllm_judge_server.sh > "$log_dir/judge.log" 2>&1 &
+  echo $! > "$judge_pid_file"
+  echo "Judge server pid $(cat "$judge_pid_file")"
+}
+
 stop_all() {
   local stopped=0
-  for pid_file in "$embedding_pid_file" "$generation_pid_file"; do
+  for pid_file in "$embedding_pid_file" "$generation_pid_file" "$judge_pid_file"; do
     if is_running "$pid_file"; then
       local pid
       pid="$(cat "$pid_file")"
@@ -89,7 +101,10 @@ stop_all() {
 }
 
 status() {
-  for name_pid in "embedding:$embedding_pid_file" "generation:$generation_pid_file"; do
+  for name_pid in \
+    "embedding:$embedding_pid_file" \
+    "generation:$generation_pid_file" \
+    "judge:$judge_pid_file"; do
     local name="${name_pid%%:*}" pid_file="${name_pid#*:}"
     if is_running "$pid_file"; then
       echo "$name: running (pid $(cat "$pid_file"))"
@@ -103,6 +118,12 @@ case "${1:-}" in
   embedding)
     start_embedding
     ;;
+  judge)
+    start_judge
+    ;;
+  generation)
+    start_generation
+    ;;
   both)
     start_embedding
     # Wait for the embedding server to finish loading before starting
@@ -111,6 +132,7 @@ case "${1:-}" in
     # server's KV-cache allocation and crash it.
     if wait_for_embedding; then
       start_generation
+      start_judge
     else
       echo "Not starting generation server because the embedding server did not become ready." >&2
       exit 1
@@ -123,7 +145,7 @@ case "${1:-}" in
     status
     ;;
   *)
-    echo "Usage: $0 {embedding|both|stop|status}" >&2
+    echo "Usage: $0 {embedding|generation|judge|both|stop|status}" >&2
     exit 2
     ;;
 esac

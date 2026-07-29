@@ -60,6 +60,14 @@ class EvidenceMatcher:
         recall = len(content_tokens & evidence_tokens) / len(evidence_tokens)
         return recall >= self.text_recall_threshold
 
+    def supports_text(self, content: str, evidence_text: str) -> bool:
+        """Return whether content supports an evidence sentence.
+
+        This public wrapper lets context-level metrics evaluate the union of
+        retrieved chunks without duplicating the matcher policy.
+        """
+        return self._text_matches(content, evidence_text)
+
     @staticmethod
     def _normalize(value: str) -> str:
         return " ".join(value.casefold().split())

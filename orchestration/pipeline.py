@@ -2,6 +2,7 @@
 
 from collections.abc import Callable
 from contextvars import ContextVar
+import logging
 from time import perf_counter
 from typing import Any
 
@@ -18,6 +19,12 @@ _FOLLOW_UP: ContextVar[Callable[[str], list[Document]] | None] = ContextVar(
     "ragforge_follow_up_retrieval",
     default=None,
 )
+logger = logging.getLogger(__name__)
+
+
+def _compact(value: str, limit: int = 300) -> str:
+    value = " ".join(value.split())
+    return value if len(value) <= limit else f"{value[: limit - 3]}..."
 
 
 def _dispatch_follow_up(query: str) -> list[Document]:
@@ -95,9 +102,23 @@ class RagPipeline:
                     rewrite_count=self.rewrite_count,
                     decomposition_count=self.decomposition_count,
                 )
+            logger.info(
+                "query_plan_ready example_id=%s strategy=%s queries=%d query_text=%s",
+                example_id,
+                self.config.query_strategy.value,
+                len(plan.retrieval_queries),
+                " | ".join(_compact(query, 160) for query in plan.retrieval_queries),
+            )
             query_latency = perf_counter() - query_started
             with span("rag.retrieval", pipeline_id=self.config.pipeline_id):
                 documents, initial_trace = self.retrieval.retrieve_plan(plan)
+            logger.info(
+                "retrieval_complete example_id=%s phase=initial chunks=%d queries=%d latency_seconds=%.3f",
+                example_id,
+                len(initial_trace.documents),
+                len(initial_trace.queries),
+                initial_trace.latency_seconds,
+            )
             active_traces = []
 
             def retrieve_follow_up(query: str):
@@ -109,6 +130,14 @@ class RagPipeline:
                     round_index=round_index,
                 )
                 active_traces.append(trace)
+                logger.info(
+                    "retrieval_complete example_id=%s phase=active round=%d query=%s chunks=%d latency_seconds=%.3f",
+                    example_id,
+                    round_index,
+                    _compact(query),
+                    len(trace.documents),
+                    trace.latency_seconds,
+                )
                 return follow_up_documents
 
             generation_started = perf_counter()
@@ -121,6 +150,13 @@ class RagPipeline:
             finally:
                 _FOLLOW_UP.reset(follow_up_token)
             usage.record_generation(generation)
+            logger.info(
+                "generation_complete example_id=%s model_calls=%d additional_retrieval_calls=%d answer=%s",
+                example_id,
+                generation.model_calls,
+                generation.additional_retrieval_calls,
+                _compact(generation.answer),
+            )
             generation_latency = perf_counter() - generation_started
         return PipelineRunResult(
             environment_id=self.environment_id,

@@ -61,7 +61,11 @@ class ResultStoreTests(unittest.TestCase):
             config=config,
             run=run,
             retrieval=RetrievalEvaluation(retrieval_metrics, retrieval_metrics),
-            generation=GenerationMetrics(1.0, 1.0, None, True),
+            generation=GenerationMetrics(
+                faithfulness=0.8,
+                answer_relevance=0.9,
+                answer_correctness=0.85,
+            ),
         )
 
         with tempfile.TemporaryDirectory() as directory:

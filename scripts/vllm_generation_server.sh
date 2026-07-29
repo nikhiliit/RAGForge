@@ -2,7 +2,7 @@
 
 set -euo pipefail
 
-model="${VLLM_LLM_MODEL:-Qwen/Qwen3-14B}"
+model="${VLLM_LLM_MODEL:-Qwen/Qwen3-8B}"
 host="${VLLM_LLM_HOST:-127.0.0.1}"
 port="${VLLM_LLM_PORT:-8000}"
 memory="${VLLM_LLM_GPU_MEMORY_UTILIZATION:-0.85}"
@@ -12,6 +12,10 @@ command_name="${VLLM_COMMAND:-vllm}"
 extra_args=()
 if [[ -n "${VLLM_LLM_EXTRA_ARGS:-}" ]]; then
   read -r -a extra_args <<< "$VLLM_LLM_EXTRA_ARGS"
+fi
+
+if [[ -n "${VLLM_LLM_CUDA_VISIBLE_DEVICES:-}" ]]; then
+  export CUDA_VISIBLE_DEVICES="$VLLM_LLM_CUDA_VISIBLE_DEVICES"
 fi
 
 if ! command -v "$command_name" >/dev/null 2>&1; then

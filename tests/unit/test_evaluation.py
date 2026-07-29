@@ -66,14 +66,40 @@ class EvaluationTests(unittest.TestCase):
         self.assertEqual(metrics.page.recall_at_k, 1.0)
         self.assertEqual(metrics.evidence_text.recall_at_k, 1.0)
 
-    def test_numeric_generation_accepts_equivalent_number(self):
-        metrics = evaluate_generation(
-            "The reported revenue was $10.0000 million.",
-            self.example,
+    def test_retrieval_scores_rank_aware_context_metrics(self):
+        example = EvaluationExample(
+            example_id="context",
+            question="What happened?",
+            answers=("answer",),
+            evidence=(
+                EvidenceReference(document_id="report", text="first evidence"),
+                EvidenceReference(document_id="report", text="second evidence"),
+            ),
+            answerable=True,
+        )
+        result = PipelineRunResult(
+            environment_id="test",
+            pipeline_id="pipeline",
+            example_id="context",
+            question=example.question,
+            generation=GenerationResult(example.question, "answer"),
+            initial_retrieval=RetrievalTrace(
+                queries=(example.question,),
+                documents=(
+                    RetrievedDocumentTrace("report", "1", 1, "first evidence"),
+                    RetrievedDocumentTrace("noise", "2", 2, "noise"),
+                    RetrievedDocumentTrace("report", "3", 3, "second evidence"),
+                ),
+                latency_seconds=0.1,
+            ),
+            active_rounds=(),
+            total_latency_seconds=0.2,
         )
 
-        self.assertEqual(metrics.numeric_match, 1.0)
-        self.assertGreater(metrics.token_f1, 0.4)
+        metrics = evaluate_retrieval(result, example).initial
+
+        self.assertAlmostEqual(metrics.context_precision, (1.0 + 2 / 3) / 2)
+        self.assertEqual(metrics.context_recall, 1.0)
 
     def test_joint_document_hit_requires_every_evidence_document(self):
         example = EvaluationExample(
@@ -114,56 +140,36 @@ class EvaluationTests(unittest.TestCase):
         self.assertEqual(metrics.document.recall_at_k, 0.5)
         self.assertEqual(metrics.joint_document_hit_at_k, 0.0)
 
-    def test_hotpot_normalization_ignores_articles_and_punctuation(self):
+    def test_generation_judge_adds_faithfulness_and_relevance(self):
+        class StructuredJudge:
+            def invoke(self, prompt):
+                return {
+                    "faithfulness": 0.75,
+                    "answer_relevance": 0.9,
+                    "answer_correctness": 0.95,
+                }
+
+        class Judge:
+            def with_structured_output(self, schema, **kwargs):
+                return StructuredJudge()
+
         example = EvaluationExample(
-            example_id="hotpot",
-            question="Who?",
-            answers=("The Beatles",),
+            example_id="judge",
+            question="What happened?",
+            answers=("answer",),
             evidence=(),
             answerable=True,
         )
-
-        metrics = evaluate_generation("Beatles!", example, benchmark="hotpotqa")
-
-        self.assertEqual(metrics.exact_match, 1.0)
-        self.assertEqual(metrics.benchmark, "hotpotqa")
-
-    def test_finance_numbers_understand_magnitude_words(self):
-        example = EvaluationExample(
-            example_id="finance",
-            question="How much?",
-            answers=("$10 million",),
-            evidence=(),
-            answerable=True,
-            answer_type="numeric",
-        )
-
         metrics = evaluate_generation(
-            "Revenue was $10,000,000.",
+            "answer",
             example,
-            benchmark="financebench",
+            context=("supporting context",),
+            judge=Judge(),
         )
 
-        self.assertEqual(metrics.numeric_match, 1.0)
-
-    def test_unanswerable_example_rewards_abstention(self):
-        example = EvaluationExample(
-            example_id="missing",
-            question="Unknown?",
-            answers=(),
-            evidence=(),
-            answerable=False,
-        )
-
-        metrics = evaluate_generation(
-            "I don't have enough information to answer.",
-            example,
-            benchmark="hotpotqa",
-        )
-
-        self.assertTrue(metrics.abstained)
-        self.assertEqual(metrics.abstention_correct, 1.0)
-        self.assertEqual(metrics.answerability_accuracy, 1.0)
+        self.assertEqual(metrics.faithfulness, 0.75)
+        self.assertEqual(metrics.answer_relevance, 0.9)
+        self.assertEqual(metrics.answer_correctness, 0.95)
 
 
 if __name__ == "__main__":

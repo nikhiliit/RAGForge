@@ -332,6 +332,7 @@ def _ablate(dataset: str, args: argparse.Namespace) -> int:
     profile = os.getenv("RAG_PROFILE", "local_chroma_qwen")
     runtime = get_runtime_profile(profile)
     llm = get_llm(profile=runtime)
+    judge = get_llm(profile=runtime, role="judge")
     embedding_model = get_embedding_model(runtime)
     settings = IngestionSettings.from_env()
     environment = EnvironmentConfig(
@@ -387,6 +388,7 @@ def _ablate(dataset: str, args: argparse.Namespace) -> int:
             runtime=runtime,
             parameters=parameters,
         ),
+        judge=judge,
     ).run()
     print(
         f"dataset={summary.dataset_id} scheduled={summary.scheduled_runs} "

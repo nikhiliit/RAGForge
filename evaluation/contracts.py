@@ -18,6 +18,8 @@ class RetrievalMetrics:
     evidence_text: RankingMetrics | None
     retrieved_count: int
     joint_document_hit_at_k: float = 0.0
+    context_precision: float | None = None
+    context_recall: float | None = None
 
 
 @dataclass(frozen=True)
@@ -28,11 +30,6 @@ class RetrievalEvaluation:
 
 @dataclass(frozen=True)
 class GenerationMetrics:
-    exact_match: float
-    token_f1: float
-    numeric_match: float | None
-    answered: bool
-    abstained: bool = False
-    abstention_correct: float = 0.0
-    answerability_accuracy: float = 0.0
-    benchmark: str = "generic"
+    faithfulness: float | None = None
+    answer_relevance: float | None = None
+    answer_correctness: float | None = None

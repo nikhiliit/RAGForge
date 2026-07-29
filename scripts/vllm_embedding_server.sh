@@ -13,6 +13,10 @@ if [[ -n "${VLLM_EMBEDDING_EXTRA_ARGS:-}" ]]; then
   read -r -a extra_args <<< "$VLLM_EMBEDDING_EXTRA_ARGS"
 fi
 
+if [[ -n "${VLLM_EMBEDDING_CUDA_VISIBLE_DEVICES:-}" ]]; then
+  export CUDA_VISIBLE_DEVICES="$VLLM_EMBEDDING_CUDA_VISIBLE_DEVICES"
+fi
+
 if ! command -v "$command_name" >/dev/null 2>&1; then
   echo "vLLM is not installed. Run: pip install -r dependencies/vllm.txt" >&2
   exit 1

@@ -1,116 +1,84 @@
 """Deterministic answer evaluation."""
 
-import re
-import string
-from collections import Counter
+from collections.abc import Sequence
+from typing import Any
+
+from pydantic import BaseModel, Field
 
 from data_sources.contracts import EvaluationExample
 from evaluation.contracts import GenerationMetrics
+from rag_types.structured import invoke_structured
 
-_TOKEN_PATTERN = re.compile(r"\w+")
-_SCALED_NUMBER_PATTERN = re.compile(
-    r"([-+]?\d[\d,]*(?:\.\d+)?)\s*(%|percent|thousand|million|billion)?",
-    re.IGNORECASE,
-)
-_ARTICLES = re.compile(r"\b(a|an|the)\b", re.IGNORECASE)
-_ABSTENTION_PATTERNS = (
-    re.compile(r"\bi (?:do not|don't) have (?:enough )?(?:an )?answer\b", re.IGNORECASE),
-    re.compile(
-        r"\bi (?:do not|don't) have enough (?:information|evidence|context)\b",
-        re.IGNORECASE,
-    ),
-    re.compile(r"\binsufficient (?:information|evidence|context)\b", re.IGNORECASE),
-    re.compile(r"\bnot enough (?:information|evidence|context)\b", re.IGNORECASE),
-    re.compile(r"\bcannot (?:be )?(?:answer|determine)\b", re.IGNORECASE),
-)
+class GenerationJudgeOutput(BaseModel):
+    """Structured scores returned by the optional RAG evaluation judge."""
 
-
-def _normalize(value: str, benchmark: str) -> str:
-    normalized = value.casefold()
-    if benchmark == "hotpotqa":
-        normalized = "".join(
-            character for character in normalized if character not in string.punctuation
-        )
-        normalized = _ARTICLES.sub(" ", normalized)
-    return " ".join(_TOKEN_PATTERN.findall(normalized))
-
-
-def _token_f1(prediction: str, reference: str, benchmark: str) -> float:
-    predicted = Counter(_TOKEN_PATTERN.findall(_normalize(prediction, benchmark)))
-    expected = Counter(_TOKEN_PATTERN.findall(_normalize(reference, benchmark)))
-    overlap = sum((predicted & expected).values())
-    if not predicted or not expected or not overlap:
-        return 0.0
-    precision = overlap / sum(predicted.values())
-    recall = overlap / sum(expected.values())
-    return 2 * precision * recall / (precision + recall)
-
-
-def _numbers(value: str) -> tuple[float, ...]:
-    scales = {
-        "thousand": 1_000.0,
-        "million": 1_000_000.0,
-        "billion": 1_000_000_000.0,
-    }
-    values = []
-    for raw_number, raw_scale in _SCALED_NUMBER_PATTERN.findall(value):
-        number = float(raw_number.replace(",", ""))
-        scale = raw_scale.casefold()
-        if scale in {"%", "percent"}:
-            number /= 100
-        else:
-            number *= scales.get(scale, 1.0)
-        values.append(number)
-    return tuple(values)
-
-
-def _abstained(value: str) -> bool:
-    return any(pattern.search(value) for pattern in _ABSTENTION_PATTERNS)
+    faithfulness: float = Field(ge=0.0, le=1.0)
+    answer_relevance: float = Field(ge=0.0, le=1.0)
+    answer_correctness: float = Field(ge=0.0, le=1.0)
 
 
 def evaluate_generation(
     prediction: str,
     example: EvaluationExample,
     *,
-    numeric_tolerance: float = 1e-4,
     benchmark: str | None = None,
+    context: Sequence[str] = (),
+    judge: Any = None,
 ) -> GenerationMetrics:
-    benchmark = (benchmark or "generic").casefold()
-    references = example.answers
-    exact_match = max(
-        (
-            _normalize(prediction, benchmark) == _normalize(reference, benchmark)
-            for reference in references
-        ),
-        default=False,
-    )
-    token_f1 = max(
-        (_token_f1(prediction, reference, benchmark) for reference in references),
-        default=0.0,
-    )
-    numeric_match = None
-    if example.answer_type == "numeric":
-        predicted_numbers = _numbers(prediction)
-        numeric_match = float(
-            any(
-                abs(predicted - expected) <= numeric_tolerance * max(1.0, abs(expected))
-                for reference in references
-                for predicted in predicted_numbers
-                for expected in _numbers(reference)
-            )
+    faithfulness = None
+    answer_relevance = None
+    answer_correctness = None
+    if judge is not None:
+        context_text = "\n\n--- RETRIEVED CHUNK ---\n\n".join(context)
+        judged = invoke_structured(
+            judge,
+            GenerationJudgeOutput,
+            _judge_prompt(
+                question=example.question,
+                answer=prediction,
+                context=context_text,
+                reference_answers=example.answers,
+            ),
         )
-    abstained = _abstained(prediction)
-    abstention_correct = float(abstained and not example.answerable)
-    answerability_accuracy = float(
-        (example.answerable and not abstained) or (not example.answerable and abstained)
-    )
+        faithfulness = float(_judge_value(judged, "faithfulness"))
+        answer_relevance = float(_judge_value(judged, "answer_relevance"))
+        answer_correctness = float(_judge_value(judged, "answer_correctness"))
     return GenerationMetrics(
-        exact_match=float(exact_match),
-        token_f1=token_f1,
-        numeric_match=numeric_match,
-        answered=bool(prediction.strip()),
-        abstained=abstained,
-        abstention_correct=abstention_correct,
-        answerability_accuracy=answerability_accuracy,
-        benchmark=benchmark,
+        faithfulness=faithfulness,
+        answer_relevance=answer_relevance,
+        answer_correctness=answer_correctness,
     )
+
+
+def _judge_value(result: Any, field_name: str) -> float:
+    value = result.get(field_name) if isinstance(result, dict) else getattr(result, field_name)
+    if not isinstance(value, (int, float)) or not 0.0 <= float(value) <= 1.0:
+        raise ValueError(f"Generation judge returned invalid {field_name}")
+    return float(value)
+
+
+def _judge_prompt(
+    *, question: str, answer: str, context: str, reference_answers: Sequence[str]
+) -> str:
+    return f"""Evaluate a RAG answer using the retrieved context below.
+
+Return three scores between 0 and 1:
+- faithfulness: the proportion of answer claims supported or reasonably implied by the retrieved context.
+- answer_relevance: how directly, completely, and concisely the answer addresses the question.
+- answer_correctness: whether the answer conveys the same correct answer as the reference answer, allowing explanatory text, paraphrasing, and equivalent dates or numbers.
+
+Faithfulness is about support, not whether the context itself is correct. Answer relevance is about responsiveness, not whether the answer is supported. Answer correctness is about agreement with the reference answer, not whether every answer claim is supported by context.
+Decompose the answer into claims internally before assigning faithfulness. Use 0 when the answer is blank or unsupported, and 1 only for fully supported/relevant answers.
+
+Question:
+{question}
+
+Answer:
+{answer}
+
+Reference answer(s):
+{" | ".join(reference_answers)}
+
+Retrieved context:
+{context}
+"""
