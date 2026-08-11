@@ -26,10 +26,8 @@ jobs:
       - run: ruff check .
       - run: ruff format --check .
       - run: pyright
-      - run: pytest tests/unit
-      - run: pytest tests/integration
-        env:
-          RUN_VECTOR_INTEGRATION_TESTS: "0"
+      - run: pytest
+      - run: python -m build
 
   secrets:
     runs-on: ubuntu-latest

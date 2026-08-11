@@ -1,57 +1,179 @@
 # RAGForge Modules
 
-Reusable Python building blocks for retrieval-augmented generation.
+An open research workbench for answering a deceptively difficult question:
 
-This repository contains composable RAG modules and a dataset-neutral
-orchestration ablation runner.
+> Which parts of a retrieval-augmented generation pipeline actually improve
+> an answer, for which kinds of tasks, and at what cost?
 
-## Included modules
+RAG systems are often compared as monoliths. One implementation changes the
+query prompt, retriever, reranker, context filter, model, and evaluator at the
+same time, making the result difficult to explain or reproduce. RAGForge turns
+those choices into explicit, composable dimensions and evaluates their effects
+under a shared dataset, runtime, and provenance model.
 
-- `ingestion` — partitioning, chunking, file builders, immutable source storage,
-  PGVector/Chroma storage, and a reusable file-ingestion service.
-- `models` — OpenAI and vLLM model/embedding factories and runtime profiles.
-- `prompting` — typed, versioned general-purpose prompt definitions.
-- `query_construction` — guarded text-to-SQL, text-to-Cypher, and vector query
-  helpers.
-- `rag_types` — direct, multi-query, HyDE, decomposition, step-back, and
-  RAG-Fusion transformations.
-- `retrieval` — vector/hybrid retrieval, reciprocal-rank fusion, refinement,
-  reranking, and document scope.
-- `generation` — grounded prompt formatting, filtering/PII middleware, active
-  retrieval tools, and agent construction.
-- `data_sources` — dataset contracts, adapters, downloads, materialization,
-  validation, and resumable ingestion.
-- `orchestration` — the 96-pipeline matrix and executable RAG pipeline.
-- `evaluation` — document, page, evidence-text, textual, and numeric metrics.
-- `runner` — resumable ablation execution and compact JSONL results.
+This repository is a research and engineering framework, not a hosted product.
+It is designed for controlled ablations, local-model experiments, benchmark
+reproduction, and reusable RAG components.
 
-Provider choice is an execution environment, not an orchestration dimension.
-The same 96 configurations can run against local or API-backed profiles.
+## What we are trying to achieve
 
-## Identity and resumability
+RAGForge has four goals:
 
-Logical document identity and byte identity are intentionally separate. Vector
-IDs include both, so two named documents with identical bytes cannot overwrite
-one another. Dataset checkpoints include the dataset version and a complete
-ingestion-configuration fingerprint.
+1. **Isolate cause and effect.** Compare query transformation, search,
+   refinement, reranking, and active retrieval without silently changing the
+   rest of the pipeline.
+2. **Evaluate the whole system.** Measure retrieval quality, answer
+   correctness, grounding, citations, context utilisation, latency, and model
+   usage rather than relying on one aggregate score.
+3. **Make experiments resumable and auditable.** Bind every result to dataset,
+   ingestion, runtime, prompt, and code provenance so interrupted or modified
+   experiments do not get mixed together.
+4. **Keep infrastructure replaceable.** Run the same orchestration against
+   OpenAI and PostgreSQL or local vLLM and Chroma profiles. Provider choice is
+   an execution environment, not an experimental dimension.
 
-Ablation results use dataset, configuration, environment, pipeline, and example
-identity. Successful and non-retryable failed runs are resumed; transient
-failures such as timeouts and rate limits are retried on the next invocation.
-Changing dataset bytes or an ingestion setting selects a distinct local corpus,
-checkpoint, and result path.
+The intended outcome is not a universal "best RAG pipeline." It is a body of
+evidence showing which techniques help retrieval, single-hop QA, multi-hop QA,
+and numerical reasoning under clearly stated conditions.
 
-## Setup
+## Findings and interpretation
 
-Use Python 3.11 or newer:
+The motivation, experiment results, and practical lessons from this work are
+explained in the accompanying article:
 
-```bash
-python -m venv .venv
-source .venv/bin/activate
-pip install -r dependencies/requirements.txt
+**[Why More RAG Components Do Not Make a Better RAG System](https://blog-peach-one-79.vercel.app/posts/why-more-rag-components-do-not-make-a-better-rag-system/)**
+
+The article is the narrative interpretation of the findings; this repository
+contains the implementation, evaluation protocol, and reproducibility
+machinery behind them.
+
+## Experiment model
+
+The full matrix contains 96 configurations:
+
+| Dimension | Choices |
+|---|---|
+| Query strategy | direct, multi-query, HyDE, decomposition, step-back, RAG-Fusion |
+| Search | vector, hybrid vector + BM25 |
+| Context refinement | off, on |
+| Reranking | off, on |
+| Active retrieval during generation | off, on |
+
+`6 × 2 × 2 × 2 × 2 = 96`
+
+The basic baseline is direct query + vector search with no refinement,
+reranking, or active retrieval. Retrieval-only benchmarks use a reduced
+24-configuration matrix that excludes generation stages.
+
+## System architecture
+
+```mermaid
+flowchart LR
+    A[Dataset adapters] --> B[Validated manifest]
+    B --> C[Immutable source store]
+    C --> D[Partition and chunk]
+    D --> E[PGVector or Chroma]
+
+    Q[Question] --> P[Prompt router and query plan]
+    P --> R[Vector or hybrid retrieval]
+    E --> R
+    R --> F[Optional refinement]
+    F --> K[Optional reranking]
+    K --> G[Grounded generation]
+    G -->|optional follow-up query| R
+
+    R --> V[Retrieval evaluation]
+    G --> J[Generation and benchmark evaluation]
+    V --> O[JSONL results and SQLite resume index]
+    J --> O
 ```
 
-Configure only the providers you use:
+The main packages are:
+
+| Package | Responsibility |
+|---|---|
+| `data_sources` | Download, validate, materialize, and describe benchmark datasets |
+| `ingestion` | Safe source storage, parsing, chunking, artifacts, and vector persistence |
+| `rag_types` | Query transformations and query-plan construction |
+| `retrieval` | Vector/hybrid retrieval, fusion, refinement, reranking, and scoping |
+| `generation` | Grounded prompts, filtering, PII middleware, tools, and agent execution |
+| `prompt_router` | Versioned task- and benchmark-aware prompt resolution |
+| `orchestration` | Pipeline configuration, construction, and end-to-end execution |
+| `evaluation` | Retrieval, generation, citation, evidence, and benchmark metrics |
+| `runner` | Resumable matrix execution, provenance, result storage, and analysis |
+
+## Benchmarks
+
+The benchmark suite separates deterministic task metrics from optional or
+required model-judge metrics.
+
+| Layer | Dataset | Primary measurements |
+|---|---|---|
+| Retrieval | BEIR SciFact | nDCG@10, MAP@10, Recall@10, Precision@10, MRR@10 |
+| Single-hop QA | KILT Natural Questions | exact match, token F1, alias accuracy, provenance |
+| Multi-hop QA | 2WikiMultiHopQA | answer quality, supporting evidence, evidence path |
+| Numerical QA | FinQA | numeric accuracy, program match, execution accuracy |
+| General multi-hop development | HotpotQA | answer and supporting-evidence metrics |
+| Financial QA development | FinanceBench | retrieval and grounded-answer evaluation |
+
+Generation evaluation additionally records atomic-claim faithfulness,
+contradictions, answer relevance, semantic correctness, citation validity and
+coverage, semantic context precision/recall, and paired context utilisation.
+Official QA runs require a separately configured judge; development mode can
+skip it but marks the result incomplete and excludes it from ranking.
+
+## Reproducibility and resumability
+
+Logical document identity is kept separate from byte identity. Vector IDs
+include both, preventing two named documents with identical bytes from
+overwriting one another. A successful new version is stored before stale
+vectors are removed.
+
+Ingestion checkpoints include:
+
+- dataset identifier and version;
+- document checksum and logical identity;
+- embedding/runtime identity;
+- the complete ingestion-configuration fingerprint.
+
+Ablation resume keys include dataset, configuration, environment, pipeline,
+and example identity. Successful and terminally failed runs are skipped;
+transient failures remain retryable. Results are append-only JSONL with a
+transactional SQLite sidecar for fast resume lookup.
+
+Prompt IDs, versions, routes, and SHA-256 hashes are stored in experiment
+provenance. Prompt routing can use task and benchmark semantics, but never gold
+answers or expected documents from the evaluated split.
+
+## Quick start
+
+Python 3.11 or newer is required.
+
+```bash
+git clone https://github.com/nikhiliit/RAG_R.git
+cd RAG_R
+
+python3.11 -m venv .venv
+source .venv/bin/activate
+python -m pip install --upgrade pip
+python -m pip install -r dependencies/requirements.txt
+```
+
+Public defaults live in `config/env/*.example.env`. Create a private local
+override when needed:
+
+```bash
+cp config/env/hotpotqa.example.env config/env/hotpotqa.local.env
+```
+
+Never commit credentials. Supply them through shell environment variables, a
+secret manager, or a private copy of the provided template:
+
+```bash
+cp config/env/keys.example.env config/env/keys.env
+```
+
+The supported secret settings are:
 
 ```text
 OPENAI_API_KEY=
@@ -61,37 +183,28 @@ READONLY_DATABASE_URL=
 NEO4J_URI=
 NEO4J_USERNAME=
 NEO4J_PASSWORD=
-NEO4J_DATABASE=neo4j
 ```
 
-The default runtime profile uses OpenAI and PGVector. Set
-`RAG_PROFILE=local_chroma_qwen` for vLLM and Chroma, or
-`RAG_PROFILE=cloud_a100_qwen` for independently deployed vLLM services.
+The ignored local configuration, downloaded datasets, parsed artifacts,
+vector stores, logs, result files, and SQLite indexes are intentionally kept
+outside version control.
 
-The local profile uses `Qwen/Qwen3-8B` for generation,
-`Qwen/Qwen3-2B` for evaluation judging, `Qwen/Qwen3-VL-Embedding-2B` for
-embeddings, and the Python-hosted
-`cross-encoder/ms-marco-MiniLM-L-6-v2` reranker.
+## Runtime profiles
 
-## End-to-end local workflow
+Three profiles are provided:
 
-The following commands cover HotpotQA download, ingestion, retrieval, generation,
-and evaluation. Run them from the repository root.
+| Profile | Generation/embedding | Vector store | Intended use |
+|---|---|---|---|
+| `api_pg_openai` | OpenAI APIs | PGVector | API-backed experiments |
+| `local_chroma_qwen` | local vLLM Qwen services | Chroma | workstation/server experiments |
+| `cloud_a100_qwen` | remote vLLM Qwen services | Chroma | separately hosted GPU services |
 
-### 1. Install the application
+The local defaults use Qwen3-8B for generation, Qwen3-2B for judging,
+Qwen3-VL-Embedding-2B for embeddings, and
+`cross-encoder/ms-marco-MiniLM-L-6-v2` for reranking.
 
-```bash
-conda activate agentic_ai
-./scripts/hotpotqa_local.sh bootstrap
-```
-
-The scripts use `RAG_PYTHON` when set, otherwise the active virtual environment
-or Conda environment, and finally `.venv` as a fallback.
-
-### 2. Install vLLM in a separate environment
-
-Keeping vLLM separate prevents its pinned PyTorch, CUDA, and TorchCodec packages
-from conflicting with the application-side cross-encoder:
+Keep vLLM in a separate environment to avoid conflicts with application-side
+PyTorch and cross-encoder dependencies:
 
 ```bash
 conda create -n rag_vllm python=3.11
@@ -99,253 +212,20 @@ conda activate rag_vllm
 pip install -r dependencies/vllm.txt
 ```
 
-### 3. Download and validate HotpotQA
-
-The model servers are not required for these commands:
+Start the three services in separate terminals:
 
 ```bash
-conda activate agentic_ai
-./scripts/hotpotqa_local.sh download
-./scripts/hotpotqa_local.sh validate
+./scripts/vllm_embedding_server.sh   # http://localhost:8001/v1
+./scripts/vllm_generation_server.sh  # http://localhost:8000/v1
+./scripts/vllm_judge_server.sh       # http://localhost:8002/v1
 ```
 
-### 4. Start the embedding server
+`scripts/vllm_manage.sh` can start, inspect, and stop the services from one
+terminal. GPU placement and memory fractions are environment-configurable.
 
-Keep this running in terminal 1:
+## Dataset workflow
 
-```bash
-conda activate rag_vllm
-./scripts/vllm_embedding_server.sh
-```
-
-This serves `Qwen/Qwen3-VL-Embedding-2B` on port `8001`.
-The local default context is 3,072 tokens to fit the embedding model and its
-cache on an 8 GB GPU. Override it with `VLLM_EMBEDDING_MAX_MODEL_LEN` when more
-GPU memory is available.
-
-### 5. Run pilot and complete ingestion
-
-Run these commands in terminal 2:
-
-```bash
-conda activate agentic_ai
-./scripts/hotpotqa_local.sh pilot
-./scripts/hotpotqa_local.sh ingest
-./scripts/hotpotqa_local.sh verify
-```
-
-The pilot ingests one document first. Complete ingestion is resumable and skips
-documents already recorded in the checkpoint.
-
-#### Chunking strategies
-
-The default is simple character chunking with 3,000 characters and 200
-characters of overlap:
-
-```bash
-./scripts/hotpotqa_local.sh pilot
-./scripts/hotpotqa_local.sh ingest
-./scripts/hotpotqa_local.sh verify
-```
-
-Recursive character chunking prefers paragraph, line, sentence, and word
-boundaries:
-
-```bash
-./scripts/hotpotqa_local.sh pilot --chunking-strategy recursive
-./scripts/hotpotqa_local.sh ingest --chunking-strategy recursive
-./scripts/hotpotqa_local.sh verify --chunking-strategy recursive
-```
-
-Semantic chunking uses percentile-based breakpoints:
-
-1. Split the document into sentences.
-2. Embed every sentence through the vLLM embedding server.
-3. Calculate cosine distance between each pair of adjacent sentences.
-4. Calculate the configured percentile of those distances.
-5. Create a boundary where the distance is greater than that threshold.
-6. Apply the maximum-character limit as a safety cap.
-
-The default percentile is `90`:
-
-```bash
-./scripts/hotpotqa_local.sh pilot --chunking-strategy semantic
-./scripts/hotpotqa_local.sh ingest --chunking-strategy semantic
-./scripts/hotpotqa_local.sh verify --chunking-strategy semantic
-```
-
-Semantic sentence embeddings are sent in bounded batches controlled by
-`SEMANTIC_EMBEDDING_BATCH_SIZE` (default `64`). The percentile controls only
-semantic boundaries; `CHUNK_MAX_CHARACTERS` remains a hard safety cap. All
-supported generic document formats now use the configured maximum size and
-overlap rather than a separate hard-coded 3,000-character limit.
-
-A lower percentile creates more semantic boundaries; a higher percentile
-creates fewer. For example:
-
-```bash
-./scripts/hotpotqa_local.sh ingest \
-  --chunking-strategy semantic \
-  --semantic-breakpoint-percentile 80
-```
-
-Chunk size and overlap can also be overridden:
-
-```bash
-./scripts/hotpotqa_local.sh ingest \
-  --chunking-strategy recursive \
-  --chunk-max-characters 2000 \
-  --chunk-overlap-chars 150
-```
-
-Use exactly the same options for `pilot`, `ingest`, `verify`, and `ablate`.
-Every distinct configuration automatically gets its own Chroma collection,
-checkpoint, result file, and ablation environment identifier:
-
-```bash
-./scripts/hotpotqa_local.sh ablate \
-  --chunking-strategy semantic \
-  --semantic-breakpoint-percentile 80 \
-  --basic-only \
-  --question-limit 5
-```
-
-### 6. Start the generation server
-
-Leave the embedding server running because retrieval must embed every question.
-Keep the generation server running in terminal 3:
-
-```bash
-conda activate rag_vllm
-./scripts/vllm_generation_server.sh
-```
-
-This serves `Qwen/Qwen3-8B` on port `8000`. Start the separate judge server in
-terminal 4:
-
-```bash
-conda activate rag_vllm
-./scripts/vllm_judge_server.sh
-```
-
-The judge serves `Qwen/Qwen3-2B` on port `8002`. The ablation evaluator uses it
-for Faithfulness and Answer Relevance. The reranker remains the local
-`cross-encoder/ms-marco-MiniLM-L-6-v2` Python model.
-
-### 7. Test retrieval and generation
-
-Run a small basic-RAG evaluation in terminal 2:
-
-```bash
-conda activate agentic_ai
-./scripts/hotpotqa_local.sh ablate --basic-only --question-limit 5
-```
-
-After the pilot succeeds, run basic RAG on all selected questions:
-
-```bash
-./scripts/hotpotqa_local.sh ablate --basic-only
-```
-
-Run the complete 96-pipeline ablation:
-
-```bash
-./scripts/hotpotqa_local.sh ablate
-```
-
-The ablation output is resumable and is written to the JSONL path configured in
-`config/env/hotpotqa.local.env`.
-
-For a non-default chunking strategy, repeat the same strategy options during
-evaluation:
-
-```bash
-./scripts/hotpotqa_local.sh ablate \
-  --chunking-strategy recursive \
-  --basic-only \
-  --question-limit 5
-
-./scripts/hotpotqa_local.sh ablate \
-  --chunking-strategy recursive
-```
-
-### FinanceBench
-
-FinanceBench uses the same servers and command sequence:
-
-```bash
-./scripts/financebench_local.sh bootstrap
-./scripts/financebench_local.sh download
-./scripts/financebench_local.sh validate
-./scripts/financebench_local.sh pilot
-./scripts/financebench_local.sh ingest
-./scripts/financebench_local.sh verify
-./scripts/financebench_local.sh ablate --basic-only --question-limit 5
-./scripts/financebench_local.sh ablate
-```
-
-### GPU placement
-
-When using separate GPUs:
-
-```bash
-CUDA_VISIBLE_DEVICES=0 ./scripts/vllm_embedding_server.sh
-CUDA_VISIBLE_DEVICES=1 ./scripts/vllm_generation_server.sh
-CUDA_VISIBLE_DEVICES=2 ./scripts/vllm_judge_server.sh
-```
-
-The embedding, generation, and judge servers are separate vLLM processes.
-Prefer separate GPUs; if they share a GPU, lower each process's memory
-utilization and expect lower throughput. Use the role-specific
-`VLLM_*_CUDA_VISIBLE_DEVICES` variables when launching through the manager.
-
-### Running all vLLM servers from a single terminal
-
-If only one terminal is available, use `scripts/vllm_manage.sh` to launch the
-embedding server, the generation server, or the judge as background processes
-instead of opening a new terminal for each. Both servers share the
-`rag_vllm` environment:
-
-```bash
-conda activate rag_vllm
-
-# embedding server only, backgrounded
-VLLM_EMBEDDING_MAX_MODEL_LEN=8192 VLLM_EMBEDDING_GPU_MEMORY_UTILIZATION=0.20 \
-  ./scripts/vllm_manage.sh embedding
-
-# all three servers, backgrounded
-VLLM_EMBEDDING_MAX_MODEL_LEN=8192 VLLM_EMBEDDING_GPU_MEMORY_UTILIZATION=0.20 \
-VLLM_LLM_MODEL=Qwen/Qwen3-8B VLLM_LLM_GPU_MEMORY_UTILIZATION=0.75 \
-VLLM_JUDGE_MODEL=Qwen/Qwen3-2B VLLM_JUDGE_GPU_MEMORY_UTILIZATION=0.25 \
-  ./scripts/vllm_manage.sh both
-
-# judge only, if embedding and generation are already running
-./scripts/vllm_manage.sh judge
-
-# check what is running
-./scripts/vllm_manage.sh status
-
-# stop every vLLM server and worker process started this way
-./scripts/vllm_manage.sh stop
-```
-
-Logs are written to `.vllm_logs/embedding.log`, `.vllm_logs/generation.log`,
-and `.vllm_logs/judge.log`; PIDs are tracked in `.vllm_pids/`. `stop` also sweeps any stray `vllm serve`
-worker processes, so it reliably stops both servers even if a server spawned
-extra engine-core subprocesses. Once the servers are backgrounded, the same
-terminal is free to `conda activate agentic_ai` and run ingestion/ablation
-commands.
-
-`both` waits for the embedding server's `/v1/models` endpoint to respond
-before starting generation and the judge, since starting all three concurrently lets
-them race for GPU memory during startup profiling and can starve the
-embedding server's KV-cache allocation. `0.20` GPU utilization for the
-embedding server, `0.75` for Qwen3-8B, and `0.25` for Qwen3-2B are starting
-points, not universal limits; adjust them for the available GPU memory.
-
-## Module examples
-
-The generic entry point is:
+Every dataset uses the same lifecycle:
 
 ```bash
 ./scripts/dataset_local.sh hotpotqa download
@@ -357,15 +237,43 @@ The generic entry point is:
 ./scripts/dataset_local.sh hotpotqa ablate
 ```
 
-Settings live in `config/env/financebench.local.env` and
-`config/env/hotpotqa.local.env`.
-The embedding service uses port `8001`; generation and the optional judge share
-port `8000`. Override the `VLLM_*` environment settings for remote servers,
-quantized models, separate GPUs, or different memory limits.
-The ablation action is resumable and uses the same 96-pipeline matrix for both
-datasets.
+Replace `hotpotqa` with `financebench`, `beir-scifact`, `kilt-nq`,
+`2wikimultihopqa`, or `finqa`. Dataset-specific wrapper scripts provide the
+same commands.
 
-Ingest a document:
+Use `--chunking-strategy simple`, `recursive`, or `semantic`. The same
+chunking parameters must be used for ingestion, verification, and ablation;
+each distinct configuration gets its own collection, checkpoint, result path,
+and environment identity.
+
+Semantic chunking embeds sentences, detects high cosine-distance boundaries,
+and applies the configured maximum character count as a hard cap. It therefore
+requires the embedding service during ingestion.
+
+## Results
+
+Run summaries with:
+
+```bash
+ragforge-results data/hotpotqa/ablation_results.jsonl
+```
+
+Each result records pipeline configuration, retrieval traces, generation
+metrics, benchmark metrics, latency, token usage where available, failures,
+and provenance. Retrieved content is omitted from result files by default to
+reduce accidental publication of source data.
+
+Judge calibration and isolated counterfactual context-utilisation diagnostics
+are also available:
+
+```bash
+ragforge-calibration evaluation/fixtures/judge_calibration.example.jsonl
+ragforge-counterfactual evaluation/fixtures/counterfactual.jsonl \
+  --dataset-id finqa \
+  --output data/evaluation/counterfactual_results.json
+```
+
+## Using individual modules
 
 ```python
 from ingestion import ingest_file
@@ -373,26 +281,12 @@ from ingestion import ingest_file
 ingest_file("docs/handbook.pdf", collection_name="handbook")
 ```
 
-Apply a query transformation using dependencies supplied by your application:
-
 ```python
 from rag_types import get_transformation
 
 transform = get_transformation("multi_query")
 result = transform(question, llm, retriever)
 ```
-
-Retrieve and rerank:
-
-```python
-from ingestion.storage.vectors import get_retriever
-from retrieval.rerank import rerank
-
-documents = get_retriever("handbook", k=20).invoke(question)
-documents = rerank(documents, question, top_n=5)
-```
-
-Generate a grounded answer:
 
 ```python
 from generation import generate_answer
@@ -406,64 +300,63 @@ result = generate_answer(
 print(result.answer)
 ```
 
-Restrict retrieval to one logical document:
+## Development and validation
 
-```python
-from retrieval import RetrievalScope
-
-scope = RetrievalScope.for_document_id("tenant-a/handbook.pdf", "Employee handbook")
-retriever = get_retriever("handbook", metadata_filter=scope.metadata_filter)
-```
-
-## Tests
-
-Install the declared dependencies, then run:
+Install development tools and run the same checks as CI:
 
 ```bash
+python -m pip install -r dependencies/dev.txt
 ruff check .
 ruff format --check .
 pyright
 pytest
+python -m build
 ```
 
-## Reliability and experiment records
-
-Ablation failures are recorded per example and do not terminate the remaining
-matrix. Each JSONL row includes a status, prompt/runtime/dataset provenance,
-resolved parameters, stage latency, and available token usage. A SQLite sidecar
-next to the JSONL file provides transactional resume indexing.
-
-Summarize a result file with:
-
-```bash
-ragforge-results data/hotpotqa/ablation_results.jsonl
-```
-
-The summary includes one aggregate row for every pipeline configuration. Use
-`--top 10` when only the ten highest-token-F1 configurations are needed.
-
-Hybrid BM25 indexes are cached per collection and invalidated after ingestion.
-Set `RAG_INGESTION_WORKERS` for bounded parallel ingestion,
-`RAG_REQUEST_MAX_RETRIES` for provider retries, and `RAG_QUERY_MAX_ROWS` for
-SQL/Cypher result limits.
-
-For disposable backend services used by integration tests:
+Unit tests use fakes where practical. The vector-storage integration test is
+opt-in and requires a disposable backend. Local PostgreSQL and Chroma services
+can be started with:
 
 ```bash
 docker compose -f infra/compose.yaml up -d postgres chroma
 ```
 
-Install only the capabilities required by an application with the
-`ingestion`, `storage`, `local`, and `dev` package extras.
-`dependencies/requirements.txt` continues to install the complete stack used
-by the local workflow. `dependencies/constraints-tested.txt` captures the
-direct versions used by the Python 3.11
-test run:
+## Security and data handling
 
-```bash
-pip install -r dependencies/requirements.txt \
-  -c dependencies/constraints-tested.txt
-```
+- Archive extraction rejects traversal paths, links, and configured size/count
+  overflows.
+- Retrieved context is deduplicated and common credential patterns are
+  redacted before generation.
+- SQL and Cypher helpers reject write-oriented query shapes, but must still use
+  least-privilege database accounts.
+- Dataset licenses and terms remain the user's responsibility. Corpora and
+  derived artifacts are not distributed by this repository.
+- Local vLLM and storage services are development defaults; do not expose them
+  to untrusted networks without authentication and TLS.
 
-Unit tests use fakes where possible. Integration tests are isolated under
-`tests/integration` and skip unless their services are explicitly enabled.
+See [SECURITY.md](SECURITY.md) for private reporting and credential handling.
+
+## Current limitations
+
+- Hybrid BM25 currently builds an in-process lexical index from the selected
+  collection. This is useful for bounded experiments but is not appropriate
+  for very large corpora without replacing it with a persistent lexical
+  backend.
+- The full 96-pipeline QA protocol is computationally expensive. A judged run
+  adds a no-context generation and several narrow evaluator calls per result.
+- Automated judge scores require calibration against human-reviewed labels and
+  should not be treated as ground truth.
+- The framework is synchronous and experiment-oriented; it does not provide an
+  authenticated multi-tenant API or production serving layer.
+
+## Further documentation
+
+- [Results and findings: Why More RAG Components Do Not Make a Better RAG System](https://blog-peach-one-79.vercel.app/posts/why-more-rag-components-do-not-make-a-better-rag-system/)
+- [2WikiMultiHopQA and FinQA evaluation guide](docs/2wiki-finqa-evaluation-guide.md)
+- [Historical HotpotQA local experiment report](docs/hotpotqa-experiment-report.md)
+- [Environment configuration](config/env/README.md)
+- [Contributing](CONTRIBUTING.md)
+
+## License
+
+Released under the [MIT License](LICENSE).

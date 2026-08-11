@@ -14,8 +14,6 @@ Two backends behind the same interface:
 Pass backend explicitly, or set RERANK_BACKEND=local in the environment.
 """
 
-from langchain_cohere import CohereRerank
-
 from exceptions import ConfigurationError, UnsupportedBackendError
 from settings import AppSettings, RerankSettings
 from usage import record_reranker
@@ -24,6 +22,12 @@ DEFAULT_COHERE_MODEL = "rerank-v3.5"
 
 
 def _cohere_reranker(top_n, model):
+    try:
+        from langchain_cohere import CohereRerank
+    except ImportError as exc:
+        raise ConfigurationError(
+            "Cohere reranking requires the storage extra: pip install 'ragforge-modules[storage]'"
+        ) from exc
     if not AppSettings.from_env().cohere_api_key:
         raise ConfigurationError("COHERE_API_KEY environment variable is not set")
     return CohereRerank(model=model or DEFAULT_COHERE_MODEL, top_n=top_n)

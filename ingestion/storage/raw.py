@@ -21,8 +21,12 @@ def sha256_file(path: str | Path) -> str:
     return digest.hexdigest()
 
 
-def store_source(path: str | Path) -> tuple[str, Path]:
-    settings = IngestionSettings.from_env()
+def store_source(
+    path: str | Path,
+    *,
+    settings: IngestionSettings | None = None,
+) -> tuple[str, Path]:
+    settings = settings or IngestionSettings.from_env()
     path = Path(path).resolve()
     if path.stat().st_size > settings.max_file_bytes:
         raise IngestionLimitError(f"File exceeds {settings.max_file_bytes} bytes")
@@ -34,9 +38,14 @@ def store_source(path: str | Path) -> tuple[str, Path]:
     return source_id, destination
 
 
-def extract_archive(path: str | Path, destination: str | Path) -> list[Path]:
+def extract_archive(
+    path: str | Path,
+    destination: str | Path,
+    *,
+    settings: IngestionSettings | None = None,
+) -> list[Path]:
     """Extract an archive without links or path traversal."""
-    settings = IngestionSettings.from_env()
+    settings = settings or IngestionSettings.from_env()
     destination = Path(destination).resolve()
     destination.mkdir(parents=True, exist_ok=True)
     path = Path(path)

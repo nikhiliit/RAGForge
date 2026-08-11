@@ -27,9 +27,9 @@ class _ExtractedChunk:
     metadata: Any
 
 
-def create_chunks(elements, *, embedding_model=None):
+def create_chunks(elements, *, embedding_model=None, settings=None):
     """Create basic section-aware chunks using Unstructured's defaults."""
-    settings = IngestionSettings.from_env()
+    settings = settings or IngestionSettings.from_env()
     overlap = settings.chunk_overlap_chars
     max_characters = settings.chunk_max_characters
     chunks = chunk_by_title(
@@ -88,14 +88,14 @@ def _copy_chunk_metadata(chunk):
     return metadata
 
 
-def chunks_to_documents(chunks, source, **extra_metadata):
+def chunks_to_documents(chunks, source, *, settings=None, **extra_metadata):
     """Convert non-empty Unstructured chunks into searchable documents.
 
     Every vector retains the source identity and the chunk's available page,
     sheet, or section metadata, so results can later be cited and re-ingested.
     """
     source_metadata = _source_metadata(source)
-    settings = IngestionSettings.from_env()
+    settings = settings or IngestionSettings.from_env()
     overlap = settings.chunk_overlap_chars
     documents = []
     for chunk_index, chunk in enumerate(chunks):

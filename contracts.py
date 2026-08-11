@@ -195,9 +195,7 @@ class IngestionResult:
         incomplete_children = any(
             result.status is IngestionStatus.PARTIAL for result in self.attachment_results
         )
-        if status is IngestionStatus.COMPLETE and (
-            self.attachment_failures or incomplete_children
-        ):
+        if status is IngestionStatus.COMPLETE and (self.attachment_failures or incomplete_children):
             raise ValueError(
                 "Complete ingestion cannot contain attachment failures or partial children"
             )

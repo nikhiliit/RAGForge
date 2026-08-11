@@ -6,7 +6,7 @@ from importlib.metadata import PackageNotFoundError, version
 from typing import Any
 
 from fingerprints import configuration_fingerprint
-from prompting.registry import prompt_manifest
+from prompt_router import DEFAULT_PROMPT_ROUTER, PromptRouteContext, PromptTask
 
 
 def _package_version() -> str:
@@ -36,15 +36,8 @@ def build_provenance(
     runtime: Any = None,
     parameters: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
-    tasks = (
-        "generation",
-        "hyde",
-        "multi_query",
-        "decomposition",
-        "step_back",
-        "refine_filter",
-        "refine_extract",
-    )
+    tasks = tuple(task for task in PromptTask)
+    prompt_context = PromptRouteContext(dataset_id=dataset_id)
     runtime_payload = (
         runtime.as_dict()
         if runtime is not None and hasattr(runtime, "as_dict")
@@ -60,7 +53,7 @@ def build_provenance(
         "python_version": platform.python_version(),
         "runtime": runtime_payload,
         "parameters": dict(parameters or {}),
-        "prompts": prompt_manifest(tasks),
+        "prompts": DEFAULT_PROMPT_ROUTER.manifest(prompt_context, tasks),
     }
     payload["configuration_fingerprint"] = configuration_fingerprint(
         {

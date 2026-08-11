@@ -1,23 +1,39 @@
 """Resumable orchestration matrix execution."""
 
+import logging
 from collections.abc import Callable, Iterable
 from dataclasses import replace
-import logging
-from typing import Any
+from typing import Any, Protocol
 
 from data_sources.contracts import DatasetEndpoint, EvaluationExample
+from evaluation.benchmark import (
+    benchmark_spec,
+    evaluate_benchmark,
+    generation_evaluation_required,
+    ranked_retrieval_metrics,
+)
+from evaluation.contracts import GenerationMetrics
 from evaluation.generation import evaluate_generation
 from evaluation.retrieval import evaluate_retrieval
-from orchestration.contracts import PipelineConfig
+from orchestration.contracts import PipelineConfig, PipelineRunResult
 from orchestration.matrix import build_pipeline_matrix
-from orchestration.pipeline import RagPipeline
 from reliability import classify_failure
 from runner.contracts import AblationSummary, EvaluatedRun
 from runner.provenance import build_provenance
 from runner.results import JsonlResultStore
 from usage import UsageCounter, track_usage
 
-PipelineFactory = Callable[[PipelineConfig], RagPipeline]
+
+class ExecutablePipeline(Protocol):
+    config: PipelineConfig
+    environment_id: str
+
+    def invoke(self, question: str, *, example_id: str) -> PipelineRunResult: ...
+
+    def generate_without_context(self, question: str) -> str: ...
+
+
+PipelineFactory = Callable[[PipelineConfig], ExecutablePipeline]
 logger = logging.getLogger(__name__)
 
 
@@ -56,6 +72,7 @@ class AblationRunner:
         provenance: dict | None = None,
         retry_failed: bool = True,
         judge: Any = None,
+        require_generation_evaluation: bool = True,
     ) -> None:
         self.endpoint = endpoint
         self.pipeline_factory = pipeline_factory
@@ -65,9 +82,19 @@ class AblationRunner:
         self.provenance = dict(provenance or {})
         self.retry_failed = retry_failed
         self.judge = judge
+        self.require_generation_evaluation = require_generation_evaluation
 
     def run(self) -> AblationSummary:
         manifest = self.endpoint.load_manifest()
+        if (
+            self.require_generation_evaluation
+            and generation_evaluation_required(manifest.dataset_id)
+            and self.judge is None
+        ):
+            raise ValueError(
+                "Generation evaluation is required for this benchmark; configure "
+                "a judge or explicitly select development-without-judge mode."
+            )
         examples = tuple(
             example
             for example in manifest.examples
@@ -250,7 +277,7 @@ class AblationRunner:
 
     @staticmethod
     def _invoke(
-        pipeline: RagPipeline,
+        pipeline: ExecutablePipeline,
         example: EvaluationExample,
         *,
         dataset_id: str,
@@ -262,28 +289,49 @@ class AblationRunner:
             example.question,
             example_id=example.example_id,
         )
+        spec = benchmark_spec(dataset_id)
+        if spec.retrieval_only:
+            relevance = {
+                reference.document_id: reference.relevance for reference in example.evidence
+            }
+            benchmark = ranked_retrieval_metrics(
+                (document.document_id for document in result.initial_retrieval.documents),
+                relevance,
+            )
+            return EvaluatedRun(
+                dataset_id=dataset_id,
+                dataset_version=dataset_version,
+                config=pipeline.config,
+                run=result,
+                retrieval=evaluate_retrieval(result, example),
+                generation=GenerationMetrics(),
+                benchmark=benchmark,
+                provenance=provenance,
+            )
         judge_usage = UsageCounter()
         with track_usage(judge_usage):
+            baseline_answer = (
+                pipeline.generate_without_context(example.question) if judge is not None else None
+            )
             generation = evaluate_generation(
                 result.generation.answer,
                 example,
                 benchmark=dataset_id,
                 context=tuple(
-                    document.content
+                    document
                     for trace in (result.initial_retrieval, *result.active_rounds)
                     for document in trace.documents
                 ),
                 judge=judge,
+                baseline_answer=baseline_answer,
             )
         judge_metrics = judge_usage.snapshot()
         if judge_metrics.model_calls:
             usage = result.usage
             estimated_cost = (
                 None
-                if usage.estimated_cost_usd is None
-                and judge_metrics.estimated_cost_usd is None
-                else (usage.estimated_cost_usd or 0.0)
-                + (judge_metrics.estimated_cost_usd or 0.0)
+                if usage.estimated_cost_usd is None and judge_metrics.estimated_cost_usd is None
+                else (usage.estimated_cost_usd or 0.0) + (judge_metrics.estimated_cost_usd or 0.0)
             )
             result = replace(
                 result,
@@ -295,6 +343,25 @@ class AblationRunner:
                     estimated_cost_usd=estimated_cost,
                 ),
             )
+        benchmark = evaluate_benchmark(
+            result.generation.answer,
+            example,
+            result=result,
+        )
+        task_score = (
+            benchmark.numeric_accuracy
+            if benchmark.numeric_accuracy is not None
+            else benchmark.alias_accuracy
+            if benchmark.alias_accuracy is not None
+            else benchmark.exact_match
+        )
+        if task_score is None or task_score < 1.0:
+            failures = (*generation.gate_failures, "task_correctness<1")
+            generation = replace(
+                generation,
+                gate_passed=False,
+                gate_failures=tuple(dict.fromkeys(failures)),
+            )
         return EvaluatedRun(
             dataset_id=dataset_id,
             dataset_version=dataset_version,
@@ -302,5 +369,6 @@ class AblationRunner:
             run=result,
             retrieval=evaluate_retrieval(result, example),
             generation=generation,
+            benchmark=benchmark,
             provenance=provenance,
         )

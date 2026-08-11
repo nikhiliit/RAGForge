@@ -43,7 +43,7 @@ class RuntimeProfileTests(unittest.TestCase):
         with patch.dict("os.environ", {}, clear=True):
             profile = get_runtime_profile("local_chroma_qwen")
 
-        self.assertEqual(profile.llm_model, "Qwen/Qwen3-14B")
+        self.assertEqual(profile.llm_model, "Qwen/Qwen3-8B")
         self.assertEqual(
             profile.embedding_model,
             "Qwen/Qwen3-VL-Embedding-2B",

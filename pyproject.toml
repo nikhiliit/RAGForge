@@ -9,7 +9,7 @@ description = "Composable retrieval-augmented generation modules"
 readme = "README.md"
 requires-python = ">=3.11"
 dynamic = ["dependencies"]
-license = { text = "MIT" }
+license = "MIT"
 authors = [{ name = "RAGForge contributors" }]
 classifiers = [
   "Programming Language :: Python :: 3",
@@ -21,9 +21,19 @@ classifiers = [
 [project.scripts]
 ragforge-dataset = "data_sources.orchestration:main"
 ragforge-results = "runner.analyze:main"
+ragforge-counterfactual = "evaluation.counterfactual_cli:main"
+ragforge-calibration = "evaluation.calibration:main"
 
 [tool.setuptools]
-py-modules = ["settings", "exceptions", "contracts", "observability", "reliability"]
+py-modules = [
+  "settings",
+  "exceptions",
+  "contracts",
+  "fingerprints",
+  "observability",
+  "reliability",
+  "usage",
+]
 
 [tool.setuptools.packages.find]
 include = [
@@ -34,6 +44,7 @@ include = [
   "models*",
   "orchestration*",
   "prompting*",
+  "prompt_router*",
   "query_construction*",
   "rag_types*",
   "retrieval*",
@@ -74,6 +85,7 @@ include = [
   "models",
   "orchestration",
   "prompting",
+  "prompt_router",
   "query_construction",
   "rag_types",
   "retrieval",

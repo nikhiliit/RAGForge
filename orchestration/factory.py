@@ -9,6 +9,7 @@ from models.runtime import RuntimeProfile, get_runtime_profile
 from orchestration.contracts import PipelineConfig
 from orchestration.pipeline import RagPipeline
 from orchestration.retrieval import RetrievalOptions
+from prompt_router import PromptRouteContext
 
 
 @dataclass(frozen=True)
@@ -31,6 +32,8 @@ def build_pipeline(
     generation_top_n: int = 8,
     metadata_filter: dict[str, Any] | None = None,
     max_active_rounds: int = 2,
+    output_instruction: str | None = None,
+    prompt_context: PromptRouteContext | None = None,
 ) -> RagPipeline:
     runtime = get_runtime_profile(environment.profile)
     llm = llm or get_llm(profile=runtime)
@@ -52,4 +55,6 @@ def build_pipeline(
         environment_id=environment.environment_id,
         embedding_model=embedding_model,
         max_active_rounds=max_active_rounds,
+        output_instruction=output_instruction,
+        prompt_context=prompt_context,
     )

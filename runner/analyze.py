@@ -31,15 +31,30 @@ def summarize(path: str | Path) -> dict:
                 "faithfulness",
                 "answer_relevance",
                 "answer_correctness",
+                "citation_validity",
+                "citation_precision",
+                "citation_coverage",
+                "semantic_context_precision",
+                "semantic_context_recall",
+                "context_utilisation",
+                "gate_passed",
+                "evaluation_complete",
             ):
                 value = generation.get(field_name)
                 if value is not None:
                     item[f"generation_{field_name}"] = item.get(
                         f"generation_{field_name}", 0.0
                     ) + float(value)
-                    item[f"generation_{field_name}_count"] = item.get(
-                        f"generation_{field_name}_count", 0.0
-                    ) + 1.0
+                    item[f"generation_{field_name}_count"] = (
+                        item.get(f"generation_{field_name}_count", 0.0) + 1.0
+                    )
+            benchmark = row.get("benchmark") or {}
+            for field_name, value in benchmark.items():
+                if value is None:
+                    continue
+                key = f"benchmark_{field_name}"
+                item[key] = item.get(key, 0.0) + float(value)
+                item[f"{key}_count"] = item.get(f"{key}_count", 0.0) + 1.0
             for phase in ("initial", "combined"):
                 retrieval = row["retrieval"][phase]
                 for level in ("document", "page", "evidence_text"):
@@ -77,11 +92,49 @@ def summarize(path: str | Path) -> dict:
                 continue
             count = item.get(f"{key}_count", runs)
             summary[f"mean_{key}"] = value / count
+        generation_present = "mean_generation_evaluation_complete" in summary
+        gate_thresholds = {
+            "mean_generation_faithfulness": 0.9,
+            "mean_generation_answer_relevance": 0.8,
+            "mean_generation_citation_validity": 1.0,
+            "mean_generation_citation_coverage": 0.8,
+            "mean_generation_semantic_context_recall": 0.8,
+        }
+        gate_failures = (
+            tuple(
+                f"{name}<{minimum:g}"
+                for name, minimum in gate_thresholds.items()
+                if summary.get(name, 0.0) < minimum
+            )
+            if generation_present
+            else ()
+        )
+        if generation_present and summary["mean_generation_evaluation_complete"] < 1.0:
+            gate_failures += ("generation_evaluation_incomplete",)
+        summary["ranking_gate_failures"] = gate_failures
+        summary["eligible_for_ranking"] = not gate_failures
         ranking.append(summary)
+
+    def primary_score(item):
+        for key in (
+            "mean_benchmark_ndcg_at_10",
+            "mean_benchmark_numeric_accuracy",
+            "mean_benchmark_joint_score",
+            "mean_benchmark_alias_accuracy",
+            "mean_generation_answer_correctness",
+        ):
+            if key in item:
+                return item[key]
+        return -1.0
+
     totals["pipelines"] = sorted(
-        ranking,
-        key=lambda item: item.get("mean_generation_answer_correctness", -1.0),
+        (item for item in ranking if item["eligible_for_ranking"]),
+        key=primary_score,
         reverse=True,
+    )
+    totals["excluded_pipelines"] = sorted(
+        (item for item in ranking if not item["eligible_for_ranking"]),
+        key=lambda item: str(item["pipeline_id"]),
     )
     return totals
 

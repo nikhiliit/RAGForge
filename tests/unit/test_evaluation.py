@@ -142,16 +142,47 @@ class EvaluationTests(unittest.TestCase):
 
     def test_generation_judge_adds_faithfulness_and_relevance(self):
         class StructuredJudge:
+            def __init__(self, schema):
+                self.schema = schema
+
             def invoke(self, prompt):
-                return {
-                    "faithfulness": 0.75,
-                    "answer_relevance": 0.9,
-                    "answer_correctness": 0.95,
-                }
+                name = self.schema.__name__
+                if name == "AtomicClaimsOutput":
+                    return {"claims": [{"claim_id": "c1", "text": "answer"}]}
+                if name == "ClaimVerificationOutput":
+                    return {
+                        "claims": [
+                            {
+                                "claim_id": "c1",
+                                "verdict": "supported",
+                                "evidence_chunk_ids": ["1"],
+                                "reason": "supported",
+                            }
+                        ]
+                    }
+                if name == "RelevanceJudgeOutput":
+                    return {"score": 5, "verdict": "pass", "reason": "direct"}
+                if name == "CorrectnessJudgeOutput":
+                    return {"score": 0.95, "reason": "equivalent"}
+                if name == "ContextPrecisionOutput":
+                    return {"chunks": [{"chunk_id": "1", "relevant": True, "reason": "useful"}]}
+                if name == "CitationSupportOutput":
+                    return {
+                        "claims": [
+                            {
+                                "claim_id": "c1",
+                                "supported_citation_ids": ["1"],
+                                "reason": "supported",
+                            }
+                        ]
+                    }
+                if name == "UtilisationOutput":
+                    return {"score": 1.0, "verdict": "used", "reason": "improved"}
+                raise AssertionError(name)
 
         class Judge:
             def with_structured_output(self, schema, **kwargs):
-                return StructuredJudge()
+                return StructuredJudge(schema)
 
         example = EvaluationExample(
             example_id="judge",
@@ -161,15 +192,20 @@ class EvaluationTests(unittest.TestCase):
             answerable=True,
         )
         metrics = evaluate_generation(
-            "answer",
+            '{"answer":"answer","citations":[{"chunk_id":"1"}]}',
             example,
             context=("supporting context",),
             judge=Judge(),
+            baseline_answer="different",
         )
 
-        self.assertEqual(metrics.faithfulness, 0.75)
-        self.assertEqual(metrics.answer_relevance, 0.9)
+        self.assertEqual(metrics.faithfulness, 1.0)
+        self.assertEqual(metrics.answer_relevance, 1.0)
         self.assertEqual(metrics.answer_correctness, 0.95)
+        self.assertEqual(metrics.citation_validity, 1.0)
+        self.assertEqual(metrics.context_utilisation, 1.0)
+        self.assertTrue(metrics.evaluation_complete)
+        self.assertTrue(metrics.gate_passed)
 
 
 if __name__ == "__main__":

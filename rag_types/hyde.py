@@ -4,14 +4,18 @@ import logging
 from typing import Any
 
 from contracts import InvokableModel, Retriever
-from prompting import get_prompt
+from prompt_router import PromptRouteContext, resolve_prompt
 from usage import record_model_response
 
 logger = logging.getLogger(__name__)
 
 
-def generate_hypothetical_document(question: str, llm: InvokableModel) -> str:
-    prompt = get_prompt("hyde").render_user(question=question)
+def generate_hypothetical_document(
+    question: str,
+    llm: InvokableModel,
+    prompt_context: PromptRouteContext | None = None,
+) -> str:
+    prompt = resolve_prompt("hyde", prompt_context).spec.render_user(question=question)
     response = llm.invoke(prompt)
     record_model_response(response)
     return response.content

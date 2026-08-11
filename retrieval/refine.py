@@ -10,7 +10,7 @@ from langchain_core.prompts import PromptTemplate
 
 from models.embeddings import get_embedding_model
 from models.llm import get_llm
-from prompting import get_prompt
+from prompt_router import PromptRouteContext, resolve_prompt
 from usage import context_callable, record_model_response
 
 
@@ -184,15 +184,21 @@ def _fallback_documents(documents, reason):
     ]
 
 
-def get_refiner(llm=None, embedding_model=None):
+def get_refiner(llm=None, embedding_model=None, prompt_context=None):
     llm = llm or get_llm()
     embedding_model = embedding_model or get_embedding_model()
     filter_prompt = PromptTemplate.from_template(
-        get_prompt("refine_filter").user_template,
+        resolve_prompt(
+            "refine_filter",
+            prompt_context or PromptRouteContext(),
+        ).spec.user_template,
         output_parser=FailOpenBooleanParser(),
     )
     extract_prompt = PromptTemplate.from_template(
-        get_prompt("refine_extract").user_template,
+        resolve_prompt(
+            "refine_extract",
+            prompt_context or PromptRouteContext(),
+        ).spec.user_template,
         output_parser=ExtractOrEmptyParser(),
     )
     pipeline = DocumentCompressorPipeline(
@@ -205,7 +211,7 @@ def get_refiner(llm=None, embedding_model=None):
     return FailOpenRefiner(pipeline)
 
 
-def refine(documents, query, llm=None, embedding_model=None):
+def refine(documents, query, llm=None, embedding_model=None, prompt_context=None):
     """D' = Refine(D, q)"""
-    refiner = get_refiner(llm, embedding_model)
+    refiner = get_refiner(llm, embedding_model, prompt_context)
     return refiner.compress_documents(documents, query)

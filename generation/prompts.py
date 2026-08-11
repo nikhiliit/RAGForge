@@ -5,10 +5,10 @@ import os
 from langchain_core.messages import HumanMessage
 
 from generation.security import redact_secrets
-from prompting import get_prompt
+from prompt_router import PromptRouteContext, resolve_prompt
 
 # Compatibility alias for callers importing the original constant.
-SYSTEM_PROMPT = get_prompt("generation").system_template
+SYSTEM_PROMPT = resolve_prompt("generation").spec.system_template
 
 
 def format_documents(documents):
@@ -21,15 +21,32 @@ def format_documents(documents):
     blocks = []
     for index, document in enumerate(documents, 1):
         source = os.path.basename(document.metadata.get("source", "unknown"))
+        document_id = str(
+            document.metadata.get("document_id")
+            or document.metadata.get("document_key")
+            or document.metadata.get("source_id")
+            or document.metadata.get("source")
+            or "unknown"
+        )
+        chunk_id = str(
+            document.metadata.get("chunk_id") or document.metadata.get("chunk_index") or index
+        )
         blocks.append(
-            f'<retrieved_document index="{index}" source="{source}">\n'
+            f'<retrieved_document index="{index}" source="{source}" '
+            f'document_id="{document_id}" chunk_id="{chunk_id}">\n'
             f"{redact_secrets(document.page_content)}\n"
             "</retrieved_document>"
         )
     return "\n\n---\n\n".join(blocks)
 
 
-def build_human_message(question, documents, retrieval_scope=None):
+def build_human_message(
+    question,
+    documents,
+    retrieval_scope=None,
+    output_instruction=None,
+    prompt_context: PromptRouteContext | None = None,
+):
     """The initial human message, before any filtering middleware runs.
 
     Each document is labeled with its source so the model (and a reader
@@ -44,10 +61,13 @@ def build_human_message(question, documents, retrieval_scope=None):
             "The retrieved evidence is restricted to this document. Answer only about it.\n\n"
         )
 
-    prompt = get_prompt("generation")
-    content = prompt.render_user(
+    route = resolve_prompt("generation", prompt_context)
+    content = route.spec.render_user(
         question=question,
         documents=docs_text,
         scope_context=scope_context,
     )
+    output_instruction = output_instruction or route.output_instruction
+    if output_instruction:
+        content = f"{content}\n\nOutput contract:\n{output_instruction}"
     return HumanMessage(content=content)

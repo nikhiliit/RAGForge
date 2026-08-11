@@ -97,3 +97,18 @@ def test_retryable_failures_are_retried_but_data_failures_are_terminal(tmp_path)
         ).run()
 
     assert calls == {"one": 2, "two": 1}
+
+
+def test_resource_exhaustion_is_retryable():
+    from reliability import FailureCategory, classify_failure
+
+    class OutOfMemoryError(RuntimeError):
+        pass
+
+    failure = classify_failure(
+        OutOfMemoryError("CUDA out of memory"),
+        stage="pipeline",
+    )
+
+    assert failure.category is FailureCategory.RESOURCE_EXHAUSTED
+    assert failure.retryable

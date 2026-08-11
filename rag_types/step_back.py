@@ -4,15 +4,19 @@ import logging
 from typing import Any
 
 from contracts import InvokableModel, Retriever
-from prompting import get_prompt
+from prompt_router import PromptRouteContext, resolve_prompt
 from rag_types.retrieval import retrieve_all
 from usage import record_model_response
 
 logger = logging.getLogger(__name__)
 
 
-def generate_step_back_question(question: str, llm: InvokableModel) -> str:
-    prompt = get_prompt("step_back").render_user(question=question)
+def generate_step_back_question(
+    question: str,
+    llm: InvokableModel,
+    prompt_context: PromptRouteContext | None = None,
+) -> str:
+    prompt = resolve_prompt("step_back", prompt_context).spec.render_user(question=question)
     response = llm.invoke(prompt)
     record_model_response(response)
     return response.content.strip()

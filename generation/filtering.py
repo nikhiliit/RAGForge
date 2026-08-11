@@ -7,6 +7,7 @@ from langchain_core.documents import Document
 
 from generation.prompts import build_human_message
 from generation.security import redact_secrets
+from prompt_router import PromptRouteContext
 from retrieval.fusion import document_key
 
 
@@ -17,6 +18,8 @@ class RagAgentState(AgentState):
     documents: NotRequired[list[Document]]
     threshold: NotRequired[float | None]
     retrieval_scope: NotRequired[object]
+    output_instruction: NotRequired[str | None]
+    prompt_context: NotRequired[PromptRouteContext | None]
 
 
 class RelevanceFilterMiddleware(AgentMiddleware):
@@ -56,6 +59,8 @@ class RelevanceFilterMiddleware(AgentMiddleware):
                     question,
                     deduplicated,
                     retrieval_scope=state.get("retrieval_scope"),
+                    output_instruction=state.get("output_instruction"),
+                    prompt_context=state.get("prompt_context"),
                 )
             ]
         }

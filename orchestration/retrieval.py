@@ -15,6 +15,7 @@ from orchestration.contracts import (
     RetrievedDocumentTrace,
     SearchMethod,
 )
+from prompt_router import PromptRouteContext
 from rag_types.retrieval import retrieve_all
 from retrieval.fusion import document_key, reciprocal_rank_fusion
 from retrieval.hybrid import get_hybrid_retriever
@@ -41,11 +42,13 @@ class RetrievalPipeline:
         *,
         llm: Any = None,
         embedding_model: Any = None,
+        prompt_context: PromptRouteContext | None = None,
     ) -> None:
         self.config = config
         self.options = options
         self.llm = llm
         self.embedding_model = embedding_model
+        self.prompt_context = prompt_context or PromptRouteContext()
         self._retriever_instance = None
 
     def retrieve_plan(
@@ -71,6 +74,7 @@ class RetrievalPipeline:
                     plan.original_question,
                     llm=self.llm,
                     embedding_model=self.embedding_model,
+                    prompt_context=self.prompt_context,
                 )
             )
         if self.config.rerank:

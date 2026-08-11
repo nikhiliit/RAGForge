@@ -4,7 +4,7 @@ from collections.abc import Mapping
 from dataclasses import dataclass, field
 from typing import Any
 
-from evaluation.contracts import GenerationMetrics, RetrievalEvaluation
+from evaluation.contracts import BenchmarkMetrics, GenerationMetrics, RetrievalEvaluation
 from orchestration.contracts import PipelineConfig, PipelineRunResult
 
 
@@ -16,6 +16,7 @@ class EvaluatedRun:
     run: PipelineRunResult
     retrieval: RetrievalEvaluation
     generation: GenerationMetrics
+    benchmark: BenchmarkMetrics = field(default_factory=BenchmarkMetrics)
     provenance: Mapping[str, Any] = field(default_factory=dict)
 
 

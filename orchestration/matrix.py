@@ -33,3 +33,24 @@ def build_pipeline_matrix() -> tuple[PipelineConfig, ...]:
     if len(pipelines) != 96 or len({item.pipeline_id for item in pipelines}) != 96:
         raise RuntimeError("The orchestration matrix must contain 96 unique pipelines")
     return pipelines
+
+
+def build_retrieval_matrix() -> tuple[PipelineConfig, ...]:
+    """Matrix containing only stages that can affect ranked retrieval."""
+    pipelines = tuple(
+        PipelineConfig(
+            query_strategy=query_strategy,
+            search_method=search_method,
+            refine=False,
+            rerank=rerank,
+            active_retrieval=False,
+        )
+        for query_strategy, search_method, rerank in product(
+            QueryStrategy,
+            SearchMethod,
+            (False, True),
+        )
+    )
+    if len(pipelines) != 24 or len({item.pipeline_id for item in pipelines}) != 24:
+        raise RuntimeError("The retrieval matrix must contain 24 unique pipelines")
+    return pipelines

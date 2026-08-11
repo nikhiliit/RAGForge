@@ -24,6 +24,7 @@ class FailureCategory(StrEnum):
     DATA = "data"
     SAFETY = "safety"
     EXTERNAL_SERVICE = "external_service"
+    RESOURCE_EXHAUSTED = "resource_exhausted"
     INTERNAL = "internal"
 
 
@@ -63,6 +64,12 @@ def classify_failure(exc: Exception, *, stage: str) -> Failure:
         category, retryable = FailureCategory.AUTHENTICATION, False
     elif isinstance(exc, ValueError | FileNotFoundError | UnicodeError):
         category, retryable = FailureCategory.DATA, False
+    elif (
+        "outofmemory" in lowered_name
+        or "resourceexhausted" in lowered_name
+        or "cuda out of memory" in lowered
+    ):
+        category, retryable = FailureCategory.RESOURCE_EXHAUSTED, True
     elif re.search(r"\brate.?limit(ed|s)?\b|\b429\b", lowered):
         category, retryable = FailureCategory.RATE_LIMIT, True
     elif re.search(r"\b40[13]\b|\bauthenticat|\bunauthorized\b", lowered):

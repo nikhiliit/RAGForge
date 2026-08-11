@@ -13,7 +13,7 @@ from generation.filtering import RelevanceFilterMiddleware, get_security_middlew
 from generation.prompts import build_human_message
 from generation.tools import make_retrieve_tool, make_retrieve_tool_from_callable
 from models.llm import get_llm
-from prompting import get_prompt
+from prompt_router import PromptRouteContext, resolve_prompt
 from usage import estimate_cost_usd
 
 
@@ -45,6 +45,7 @@ def get_generation_agent(
     enable_active_retrieval: bool = True,
     retrieval_scope: Any = None,
     retrieve_documents: Any = None,
+    prompt_context: PromptRouteContext | None = None,
 ) -> Any:
     llm = llm or get_llm()
     middleware = [RelevanceFilterMiddleware(), *get_security_middleware(pii_types)]
@@ -63,7 +64,7 @@ def get_generation_agent(
                 exit_behavior="end",
             )
         )
-    system_prompt = get_prompt("generation").system_template
+    system_prompt = resolve_prompt("generation", prompt_context).spec.system_template
     return create_agent(model=llm, tools=tools, system_prompt=system_prompt, middleware=middleware)
 
 
@@ -74,6 +75,8 @@ def run_generation_agent(
     *,
     threshold: float | None = None,
     retrieval_scope: Any = None,
+    output_instruction: str | None = None,
+    prompt_context: PromptRouteContext | None = None,
 ) -> GenerationResult:
     """Invoke a prebuilt generation agent and account for its model usage."""
     result = agent.invoke(
@@ -83,12 +86,16 @@ def run_generation_agent(
                     question,
                     documents,
                     retrieval_scope=retrieval_scope,
+                    output_instruction=output_instruction,
+                    prompt_context=prompt_context,
                 )
             ],
             "question": question,
             "documents": documents,
             "threshold": threshold,
             "retrieval_scope": retrieval_scope,
+            "output_instruction": output_instruction,
+            "prompt_context": prompt_context,
         }
     )
     model_messages = [message for message in result["messages"] if isinstance(message, AIMessage)]
@@ -126,6 +133,8 @@ def generate_answer(
     enable_active_retrieval: bool = True,
     retrieval_scope: Any = None,
     retrieve_documents: Any = None,
+    output_instruction: str | None = None,
+    prompt_context: PromptRouteContext | None = None,
 ) -> GenerationResult:
     agent = get_generation_agent(
         llm=llm,
@@ -136,6 +145,7 @@ def generate_answer(
         enable_active_retrieval=enable_active_retrieval,
         retrieval_scope=retrieval_scope,
         retrieve_documents=retrieve_documents,
+        prompt_context=prompt_context,
     )
     return run_generation_agent(
         agent,
@@ -143,4 +153,6 @@ def generate_answer(
         documents,
         threshold=threshold,
         retrieval_scope=retrieval_scope,
+        output_instruction=output_instruction,
+        prompt_context=prompt_context,
     )

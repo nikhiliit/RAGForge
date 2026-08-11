@@ -2,10 +2,25 @@
 
 from collections.abc import Mapping
 from dataclasses import dataclass, field
+from enum import StrEnum
 from typing import Protocol
 
 JSONValue = str | int | float | bool | None
 Attributes = Mapping[str, JSONValue]
+
+
+class BenchmarkLayer(StrEnum):
+    RETRIEVAL = "retrieval"
+    SINGLE_HOP = "single_hop"
+    MULTI_HOP = "multi_hop"
+    NUMERICAL = "numerical"
+
+
+@dataclass(frozen=True)
+class BenchmarkSpec:
+    layer: BenchmarkLayer
+    primary_metric: str
+    retrieval_only: bool = False
 
 
 @dataclass(frozen=True)
@@ -28,12 +43,17 @@ class EvidenceReference:
     text: str | None = None
     page_number: int | None = None
     section: str | None = None
+    paragraph_id: int | None = None
+    sentence_id: int | None = None
+    relevance: int = 1
     start_offset: int | None = None
     end_offset: int | None = None
 
     def __post_init__(self) -> None:
         if not self.document_id:
             raise ValueError("EvidenceReference requires document_id")
+        if self.relevance < 0:
+            raise ValueError("EvidenceReference relevance must be non-negative")
 
 
 @dataclass(frozen=True)
@@ -45,6 +65,10 @@ class EvaluationExample:
     answerable: bool
     answer_type: str | None = None
     document_ids: tuple[str, ...] = ()
+    reasoning_steps: tuple[str, ...] = ()
+    program: tuple[str, ...] = ()
+    expected_unit: str | None = None
+    expected_scale: float | None = None
     attributes: Attributes = field(default_factory=dict)
 
     def __post_init__(self) -> None:
@@ -52,6 +76,11 @@ class EvaluationExample:
             raise ValueError("EvaluationExample requires example_id and question")
         if self.answerable and not self.answers:
             raise ValueError("Answerable examples require at least one answer")
+        object.__setattr__(self, "answers", tuple(self.answers))
+        object.__setattr__(self, "evidence", tuple(self.evidence))
+        object.__setattr__(self, "document_ids", tuple(self.document_ids))
+        object.__setattr__(self, "reasoning_steps", tuple(self.reasoning_steps))
+        object.__setattr__(self, "program", tuple(self.program))
 
 
 @dataclass(frozen=True)

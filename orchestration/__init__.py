@@ -6,7 +6,7 @@ from orchestration.contracts import (
     QueryStrategy,
     SearchMethod,
 )
-from orchestration.matrix import BASIC_RAG, build_pipeline_matrix
+from orchestration.matrix import BASIC_RAG, build_pipeline_matrix, build_retrieval_matrix
 
 __all__ = [
     "BASIC_RAG",
@@ -15,4 +15,5 @@ __all__ = [
     "QueryStrategy",
     "SearchMethod",
     "build_pipeline_matrix",
+    "build_retrieval_matrix",
 ]

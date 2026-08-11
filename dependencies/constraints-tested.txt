@@ -1,4 +1,4 @@
-# Direct dependency versions used for the 128-test Python 3.11 validation run.
+# Direct dependency versions used for the Python 3.11 validation run.
 # Transitive packages remain resolver-managed; regenerate a fully transitive
 # deployment lock with pip-compile for the target CPU/CUDA platform.
 unstructured==0.23.1

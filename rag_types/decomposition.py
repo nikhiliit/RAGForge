@@ -6,7 +6,7 @@ from typing import Any
 from pydantic import BaseModel
 
 from contracts import LanguageModel, Retriever
-from prompting import get_prompt
+from prompt_router import PromptRouteContext, resolve_prompt
 from rag_types.retrieval import retrieve_all
 from rag_types.structured import invoke_structured
 
@@ -17,8 +17,16 @@ class SubQuestions(BaseModel):
     questions: list[str]
 
 
-def generate_sub_questions(question: str, llm: LanguageModel, n: int = 3) -> list[str]:
-    prompt = get_prompt("decomposition").render_user(question=question, n=n)
+def generate_sub_questions(
+    question: str,
+    llm: LanguageModel,
+    n: int = 3,
+    prompt_context: PromptRouteContext | None = None,
+) -> list[str]:
+    prompt = resolve_prompt("decomposition", prompt_context).spec.render_user(
+        question=question,
+        n=n,
+    )
     response = invoke_structured(llm, SubQuestions, prompt)
     return response.questions
 

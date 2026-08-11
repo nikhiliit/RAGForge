@@ -89,7 +89,7 @@ def prepare_file(
     settings = settings or IngestionSettings.from_env()
     identity = document_id or str(Path(file_path).expanduser().resolve())
     document_key = document_key_for_identity(identity)
-    source_id, stored_path = store_source(file_path)
+    source_id, stored_path = store_source(file_path, settings=settings)
     extension = stored_path.suffix.lower()
     mime_type = detect_mime_type(stored_path)
     _warn_if_mime_mismatch(extension, mime_type)
@@ -114,7 +114,11 @@ def prepare_file(
     if extension in ARCHIVES:
         documents = []
         attachment_root = (stored_path.parent / "extracted").resolve()
-        attachments = extract_archive(stored_path, attachment_root)
+        attachments = extract_archive(
+            stored_path,
+            attachment_root,
+            settings=settings,
+        )
     elif builder := get_builder(extension):
         result = builder(
             stored_path,
@@ -131,6 +135,7 @@ def prepare_file(
         chunks = create_chunks(
             partition_document(stored_path),
             embedding_model=embedding_model,
+            settings=settings,
         )
         chunk_metadata = metadata
         if extension in IMAGE_EXTENSIONS:
@@ -138,7 +143,11 @@ def prepare_file(
                 **metadata,
                 **source_artifact_reference(stored_path, source_id, mime_type),
             }
-        documents = chunks_to_documents(chunks, **chunk_metadata)
+        documents = chunks_to_documents(
+            chunks,
+            settings=settings,
+            **chunk_metadata,
+        )
         if extension == ".pdf":
             documents.extend(pdf_visual_documents(chunks, metadata))
         if extension in IMAGE_EXTENSIONS:

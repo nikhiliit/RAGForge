@@ -7,6 +7,11 @@ import os
 from dataclasses import asdict, dataclass
 from pathlib import Path
 
+from data_sources.beir import (
+    DEFAULT_SCIFACT_URL,
+    BeirEndpoint,
+    download_beir_scifact,
+)
 from data_sources.contracts import DatasetEndpoint
 from data_sources.financebench import FinanceBenchEndpoint
 from data_sources.financebench_download import (
@@ -14,12 +19,26 @@ from data_sources.financebench_download import (
     download_financebench,
     validate_financebench_files,
 )
+from data_sources.finqa import DEFAULT_FINQA_URL, FinQaEndpoint, download_finqa
 from data_sources.hotpotqa import (
     DEFAULT_HOTPOTQA_URL,
     HotpotQaEndpoint,
     download_hotpotqa,
 )
 from data_sources.ingestion import ingest_dataset_resumable
+from data_sources.kilt import (
+    DEFAULT_KILT_KNOWLEDGE_URL,
+    DEFAULT_KILT_NQ_URL,
+    KiltNaturalQuestionsEndpoint,
+    download_kilt_knowledge_source,
+    download_kilt_nq,
+)
+from data_sources.twowiki import (
+    DEFAULT_TWOWIKI_URL,
+    TwoWikiEndpoint,
+    download_twowiki,
+)
+from evaluation.benchmark import benchmark_spec
 from fingerprints import configuration_fingerprint
 from observability import configure_logging, configure_telemetry
 from settings import IngestionSettings
@@ -44,6 +63,84 @@ def _file_identity(path: str) -> str:
     return digest.hexdigest()
 
 
+def _stat_identity(path: str) -> str:
+    """Identify a potentially huge snapshot without rereading it on every CLI call."""
+    source = Path(path).expanduser()
+    if not source.is_file():
+        return "missing"
+    stat = source.stat()
+    return f"size-{stat.st_size}-mtime_ns-{stat.st_mtime_ns}"
+
+
+def _dataset_configuration(dataset: str) -> dict:
+    if dataset == "hotpotqa":
+        path = os.getenv(
+            "HOTPOTQA_DATASET_PATH",
+            "data/hotpotqa/hotpot_dev_distractor_v1.json",
+        )
+        return {
+            "path": path,
+            "source_checksum": _file_identity(path),
+            "limit": os.getenv("HOTPOTQA_EXAMPLE_LIMIT", "150"),
+            "seed": os.getenv("HOTPOTQA_SEED", "42"),
+        }
+    if dataset == "financebench":
+        questions = os.getenv(
+            "FINANCEBENCH_QUESTIONS_PATH",
+            "data/financebench/questions.jsonl",
+        )
+        return {
+            "questions": questions,
+            "questions_checksum": _file_identity(questions),
+            "pdfs": os.getenv("FINANCEBENCH_PDF_DIRECTORY", "data/financebench/pdfs"),
+            "version": os.getenv("FINANCEBENCH_VERSION", "public"),
+        }
+    prefix = {
+        "beir-scifact": "BEIR_SCIFACT",
+        "kilt-nq": "KILT_NQ",
+        "2wikimultihopqa": "TWOWIKI",
+        "finqa": "FINQA",
+    }[dataset]
+    path_name = "DIRECTORY" if dataset == "beir-scifact" else "DATASET_PATH"
+    default_path = {
+        "beir-scifact": "data/beir/scifact",
+        "kilt-nq": "data/kilt/nq-dev-kilt.jsonl",
+        "2wikimultihopqa": "data/2wikimultihopqa/dev.json",
+        "finqa": "data/finqa/dev.json",
+    }[dataset]
+    path = os.getenv(f"{prefix}_{path_name}", default_path)
+    configuration = {
+        "path": path,
+        "source_checksum": _file_identity(path),
+        "limit": os.getenv(f"{prefix}_EXAMPLE_LIMIT", "150"),
+        "seed": os.getenv(f"{prefix}_SEED", "42"),
+        "split": os.getenv(f"{prefix}_SPLIT", "dev"),
+        "corpus_scope": (
+            os.getenv("KILT_NQ_CORPUS_SCOPE", "full") if dataset == "kilt-nq" else None
+        ),
+    }
+    if dataset == "beir-scifact":
+        root = Path(path)
+        split = configuration["split"]
+        configuration["source_checksums"] = {
+            "corpus": _file_identity(str(root / "corpus.jsonl")),
+            "queries": _file_identity(str(root / "queries.jsonl")),
+            "qrels": _file_identity(str(root / "qrels" / f"{split}.tsv")),
+        }
+        configuration.pop("source_checksum")
+    elif dataset == "kilt-nq":
+        knowledge_path = os.getenv(
+            "KILT_KNOWLEDGE_SOURCE_PATH",
+            "data/kilt/kilt_knowledgesource.json",
+        )
+        configuration["knowledge_source"] = knowledge_path
+        configuration["knowledge_source_identity"] = os.getenv(
+            "KILT_KNOWLEDGE_SOURCE_SHA256",
+            _stat_identity(knowledge_path),
+        )
+    return configuration
+
+
 def _chunking_variant(dataset: str) -> str:
     settings = IngestionSettings.from_env()
     descriptive = (
@@ -57,34 +154,7 @@ def _chunking_variant(dataset: str) -> str:
             "_",
         )
         descriptive += f"_p{percentile}"
-    dataset_configuration = (
-        {
-            "path": (
-                dataset_path := os.getenv(
-                    "HOTPOTQA_DATASET_PATH",
-                    "data/hotpotqa/hotpot_dev_distractor_v1.json",
-                )
-            ),
-            "source_checksum": _file_identity(dataset_path),
-            "limit": os.getenv("HOTPOTQA_EXAMPLE_LIMIT", "150"),
-            "seed": os.getenv("HOTPOTQA_SEED", "42"),
-        }
-        if dataset == "hotpotqa"
-        else {
-            "questions": (
-                questions_path := os.getenv(
-                    "FINANCEBENCH_QUESTIONS_PATH",
-                    "data/financebench/questions.jsonl",
-                )
-            ),
-            "questions_checksum": _file_identity(questions_path),
-            "pdfs": os.getenv(
-                "FINANCEBENCH_PDF_DIRECTORY",
-                "data/financebench/pdfs",
-            ),
-            "version": os.getenv("FINANCEBENCH_VERSION", "public"),
-        }
-    )
+    dataset_configuration = _dataset_configuration(dataset)
     fingerprint = configuration_fingerprint(
         {
             "dataset": dataset,
@@ -193,11 +263,88 @@ def _hotpotqa_workflow() -> Workflow:
     )
 
 
+def _optional_limit(name: str, default: str = "150") -> int | None:
+    raw = os.getenv(name, default)
+    return None if raw.casefold() == "all" else int(raw)
+
+
+def _benchmark_workflow(dataset: str) -> Workflow:
+    variant = _chunking_variant(dataset)
+    if dataset == "beir-scifact":
+        root = Path(os.getenv("BEIR_SCIFACT_DIRECTORY", "data/beir/scifact"))
+        endpoint: DatasetEndpoint = BeirEndpoint(
+            root,
+            os.getenv("BEIR_SCIFACT_DOCUMENT_DIRECTORY", "data/beir/scifact/documents"),
+            split=os.getenv("BEIR_SCIFACT_SPLIT", "test"),
+            limit=_optional_limit("BEIR_SCIFACT_EXAMPLE_LIMIT", "all"),
+            seed=int(os.getenv("BEIR_SCIFACT_SEED", "42")),
+        )
+        prefix = "BEIR_SCIFACT"
+        base = Path("data/beir/scifact")
+    elif dataset == "kilt-nq":
+        endpoint = KiltNaturalQuestionsEndpoint(
+            os.getenv("KILT_NQ_DATASET_PATH", "data/kilt/nq-dev-kilt.jsonl"),
+            os.getenv(
+                "KILT_KNOWLEDGE_SOURCE_PATH",
+                "data/kilt/kilt_knowledgesource.json",
+            ),
+            os.getenv("KILT_NQ_DOCUMENT_DIRECTORY", "data/kilt/documents"),
+            split=os.getenv("KILT_NQ_SPLIT", "dev"),
+            corpus_scope=os.getenv("KILT_NQ_CORPUS_SCOPE", "full"),
+            limit=_optional_limit("KILT_NQ_EXAMPLE_LIMIT"),
+            seed=int(os.getenv("KILT_NQ_SEED", "42")),
+        )
+        prefix = "KILT_NQ"
+        base = Path("data/kilt")
+    elif dataset == "2wikimultihopqa":
+        endpoint = TwoWikiEndpoint(
+            os.getenv("TWOWIKI_DATASET_PATH", "data/2wikimultihopqa/dev.json"),
+            os.getenv(
+                "TWOWIKI_DOCUMENT_DIRECTORY",
+                "data/2wikimultihopqa/documents",
+            ),
+            split=os.getenv("TWOWIKI_SPLIT", "dev"),
+            limit=_optional_limit("TWOWIKI_EXAMPLE_LIMIT"),
+            seed=int(os.getenv("TWOWIKI_SEED", "42")),
+        )
+        prefix = "TWOWIKI"
+        base = Path("data/2wikimultihopqa")
+    elif dataset == "finqa":
+        endpoint = FinQaEndpoint(
+            os.getenv("FINQA_DATASET_PATH", "data/finqa/dev.json"),
+            os.getenv("FINQA_DOCUMENT_DIRECTORY", "data/finqa/documents"),
+            split=os.getenv("FINQA_SPLIT", "dev"),
+            limit=_optional_limit("FINQA_EXAMPLE_LIMIT"),
+            seed=int(os.getenv("FINQA_SEED", "42")),
+        )
+        prefix = "FINQA"
+        base = Path("data/finqa")
+    else:
+        raise ValueError(f"Unsupported benchmark dataset: {dataset}")
+    return Workflow(
+        endpoint=endpoint,
+        checkpoint_path=_variant_path(
+            Path(os.getenv(f"{prefix}_INGESTION_CHECKPOINT", str(base / "ingestion.jsonl"))),
+            variant,
+        ),
+        collection_name=_variant_name(
+            os.getenv(f"{prefix}_COLLECTION", dataset.replace("-", "_")),
+            variant,
+        ),
+        result_path=_variant_path(
+            Path(os.getenv(f"{prefix}_ABLATION_RESULTS", str(base / "ablation.jsonl"))),
+            variant,
+        ),
+    )
+
+
 def _workflow(dataset: str) -> Workflow:
     if dataset == "financebench":
         return _financebench_workflow()
     if dataset == "hotpotqa":
         return _hotpotqa_workflow()
+    if dataset in {"beir-scifact", "kilt-nq", "2wikimultihopqa", "finqa"}:
+        return _benchmark_workflow(dataset)
     raise ValueError(f"Unsupported dataset: {dataset}")
 
 
@@ -221,13 +368,66 @@ def _download(dataset: str, args: argparse.Namespace) -> int:
         )
         return int(bool(result.failed))
 
-    endpoint = _hotpotqa_endpoint()
-    download_hotpotqa(
-        endpoint.dataset_path,
-        url=args.url or DEFAULT_HOTPOTQA_URL,
-        force=args.force,
-        expected_sha256=os.getenv("HOTPOTQA_DATASET_SHA256"),
-    )
+    if dataset == "hotpotqa":
+        endpoint = _hotpotqa_endpoint()
+        download_hotpotqa(
+            endpoint.dataset_path,
+            url=args.url or DEFAULT_HOTPOTQA_URL,
+            force=args.force,
+            expected_sha256=os.getenv("HOTPOTQA_DATASET_SHA256"),
+        )
+    elif dataset == "beir-scifact":
+        endpoint = _benchmark_workflow(dataset).endpoint
+        assert isinstance(endpoint, BeirEndpoint)
+        download_beir_scifact(
+            endpoint.dataset_directory,
+            url=args.url or DEFAULT_SCIFACT_URL,
+            force=args.force,
+            expected_sha256=os.getenv("BEIR_SCIFACT_SHA256"),
+        )
+    elif dataset == "kilt-nq":
+        endpoint = _benchmark_workflow(dataset).endpoint
+        assert isinstance(endpoint, KiltNaturalQuestionsEndpoint)
+        download_kilt_nq(
+            endpoint.dataset_path,
+            url=args.url or DEFAULT_KILT_NQ_URL,
+            force=args.force,
+            expected_sha256=os.getenv("KILT_NQ_DATASET_SHA256"),
+        )
+        if args.download_knowledge_source:
+            download_kilt_knowledge_source(
+                endpoint.knowledge_source_path,
+                url=args.knowledge_url or DEFAULT_KILT_KNOWLEDGE_URL,
+                force=args.force,
+                expected_sha256=os.getenv("KILT_KNOWLEDGE_SOURCE_SHA256"),
+            )
+        if not endpoint.knowledge_source_path.is_file():
+            print(
+                f"questions={endpoint.dataset_path} "
+                "knowledge_source=missing "
+                "rerun with --download-knowledge-source (approximately 35 GiB)"
+            )
+            return 0
+    elif dataset == "2wikimultihopqa":
+        endpoint = _benchmark_workflow(dataset).endpoint
+        assert isinstance(endpoint, TwoWikiEndpoint)
+        download_twowiki(
+            endpoint.dataset_path,
+            url=args.url or DEFAULT_TWOWIKI_URL,
+            force=args.force,
+            expected_sha256=os.getenv("TWOWIKI_DATASET_SHA256"),
+        )
+    elif dataset == "finqa":
+        endpoint = _benchmark_workflow(dataset).endpoint
+        assert isinstance(endpoint, FinQaEndpoint)
+        download_finqa(
+            endpoint.dataset_path,
+            url=args.url or DEFAULT_FINQA_URL,
+            force=args.force,
+            expected_sha256=os.getenv("FINQA_DATASET_SHA256"),
+        )
+    else:
+        raise ValueError(f"Unsupported dataset: {dataset}")
     result = endpoint.materialize()
     print(
         f"examples={result.examples} documents={result.documents} "
@@ -246,10 +446,13 @@ def _validate(dataset: str) -> int:
             endpoint.questions_path,
             endpoint.pdf_directory,
         )
-    else:
+    elif dataset == "hotpotqa":
         endpoint = workflow.endpoint
         assert isinstance(endpoint, HotpotQaEndpoint)
         invalid = endpoint.validate_files()
+    else:
+        validate_files = getattr(workflow.endpoint, "validate_files", None)
+        invalid = validate_files() if validate_files is not None else ()
     print(
         f"dataset={manifest.dataset_id} examples={len(manifest.examples)} "
         f"documents={len(manifest.documents)} invalid={len(invalid)}"
@@ -316,7 +519,14 @@ def _ablate(dataset: str, args: argparse.Namespace) -> int:
     from models.llm import get_llm
     from models.runtime import get_runtime_profile
     from orchestration.factory import EnvironmentConfig, build_pipeline
-    from orchestration.matrix import BASIC_RAG, build_pipeline_matrix
+    from orchestration.matrix import (
+        BASIC_RAG,
+        build_pipeline_matrix,
+        build_retrieval_matrix,
+    )
+    from orchestration.retrieval import RetrievalOptions
+    from orchestration.retrieval_only import RetrievalOnlyPipeline
+    from prompt_router import PromptRouteContext, resolve_prompt
     from runner.ablation import AblationRunner
     from runner.provenance import build_provenance
     from runner.results import JsonlResultStore
@@ -328,11 +538,27 @@ def _ablate(dataset: str, args: argparse.Namespace) -> int:
         if args.question_limit is not None
         else None
     )
-    pipelines = (BASIC_RAG,) if args.basic_only else build_pipeline_matrix()
+    spec = benchmark_spec(manifest.dataset_id)
+    prompt_context = PromptRouteContext(
+        dataset_id=manifest.dataset_id,
+        layer=spec.layer.value,
+    )
+    pipelines = (
+        (BASIC_RAG,)
+        if args.basic_only
+        else build_retrieval_matrix()
+        if spec.retrieval_only
+        else build_pipeline_matrix()
+    )
     profile = os.getenv("RAG_PROFILE", "local_chroma_qwen")
     runtime = get_runtime_profile(profile)
     llm = get_llm(profile=runtime)
-    judge = get_llm(profile=runtime, role="judge")
+    development_without_judge = args.development_without_judge or args.no_judge
+    judge = (
+        None
+        if spec.retrieval_only or development_without_judge
+        else get_llm(profile=runtime, role="judge")
+    )
     embedding_model = get_embedding_model(runtime)
     settings = IngestionSettings.from_env()
     environment = EnvironmentConfig(
@@ -351,6 +577,24 @@ def _ablate(dataset: str, args: argparse.Namespace) -> int:
     )
 
     def pipeline_factory(config):
+        if spec.retrieval_only:
+            return RetrievalOnlyPipeline(
+                config,
+                RetrievalOptions(
+                    collection_name=environment.collection_name,
+                    profile=runtime,
+                    retrieval_k=int(os.getenv("RAG_RETRIEVAL_K", "10")),
+                    candidate_k=int(os.getenv("RAG_CANDIDATE_K", "30")),
+                    generation_top_n=int(os.getenv("RAG_GENERATION_TOP_N", "10")),
+                    rerank_backend=environment.rerank_backend,
+                    rerank_model=environment.rerank_model,
+                ),
+                llm=llm,
+                environment_id=environment.environment_id,
+                embedding_model=embedding_model,
+                prompt_context=prompt_context,
+            )
+        generation_route = resolve_prompt("generation", prompt_context)
         return build_pipeline(
             config,
             environment,
@@ -360,6 +604,8 @@ def _ablate(dataset: str, args: argparse.Namespace) -> int:
             candidate_k=int(os.getenv("RAG_CANDIDATE_K", "30")),
             generation_top_n=int(os.getenv("RAG_GENERATION_TOP_N", "8")),
             max_active_rounds=int(os.getenv("RAG_MAX_ACTIVE_ROUNDS", "2")),
+            output_instruction=generation_route.output_instruction,
+            prompt_context=prompt_context,
         )
 
     parameters = {
@@ -375,6 +621,16 @@ def _ablate(dataset: str, args: argparse.Namespace) -> int:
         "semantic_embedding_batch_size": settings.semantic_embedding_batch_size,
         "rerank_backend": environment.rerank_backend,
         "rerank_model": environment.rerank_model,
+        "benchmark_layer": spec.layer.value,
+        "primary_metric": spec.primary_metric,
+        "judge_enabled": judge is not None,
+        "evaluation_mode": (
+            "retrieval_only"
+            if spec.retrieval_only
+            else "development_incomplete"
+            if development_without_judge
+            else "mandatory_generation_protocol"
+        ),
     }
     summary = AblationRunner(
         workflow.endpoint,
@@ -389,6 +645,7 @@ def _ablate(dataset: str, args: argparse.Namespace) -> int:
             parameters=parameters,
         ),
         judge=judge,
+        require_generation_evaluation=not development_without_judge,
     ).run()
     print(
         f"dataset={summary.dataset_id} scheduled={summary.scheduled_runs} "
@@ -425,17 +682,42 @@ def _run(args: argparse.Namespace) -> int:
 
 def _parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("dataset", choices=("financebench", "hotpotqa"))
+    parser.add_argument(
+        "dataset",
+        choices=(
+            "financebench",
+            "hotpotqa",
+            "beir-scifact",
+            "kilt-nq",
+            "2wikimultihopqa",
+            "finqa",
+        ),
+    )
     parser.add_argument(
         "action",
         choices=("download", "validate", "pilot", "ingest", "verify", "ablate"),
     )
     parser.add_argument("--workers", type=int, default=4)
     parser.add_argument("--url")
+    parser.add_argument("--knowledge-url")
+    parser.add_argument("--download-knowledge-source", action="store_true")
     parser.add_argument("--force", action="store_true")
     parser.add_argument("--document-limit", type=int)
     parser.add_argument("--question-limit", type=int)
     parser.add_argument("--basic-only", action="store_true")
+    parser.add_argument(
+        "--no-judge",
+        action="store_true",
+        help=argparse.SUPPRESS,
+    )
+    parser.add_argument(
+        "--development-without-judge",
+        action="store_true",
+        help=(
+            "Run plumbing without required semantic metrics; results are incomplete "
+            "and excluded from official ranking"
+        ),
+    )
     parser.add_argument(
         "--chunking-strategy",
         choices=("simple", "recursive", "semantic"),

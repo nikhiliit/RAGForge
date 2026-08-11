@@ -8,15 +8,22 @@ cd "$project_root"
 dataset="${1:-}"
 action="${2:-help}"
 if [[ -z "$dataset" ]]; then
-  echo "Usage: $0 {financebench|hotpotqa} {bootstrap|download|validate|pilot|ingest|verify|ablate|all}" >&2
+  echo "Usage: $0 {financebench|hotpotqa|beir-scifact|kilt-nq|2wikimultihopqa|finqa} {bootstrap|download|validate|pilot|ingest|verify|ablate|all}" >&2
   exit 2
 fi
 shift 2 || true
 
 config_path="${DATASET_ENV_FILE:-$project_root/config/env/${dataset}.local.env}"
 if [[ ! -f "$config_path" ]]; then
-  echo "Configuration file not found: $config_path" >&2
-  exit 1
+  example_path="$project_root/config/env/${dataset}.example.env"
+  if [[ -f "$example_path" && -z "${DATASET_ENV_FILE:-}" ]]; then
+    config_path="$example_path"
+    echo "Using public defaults from $example_path." >&2
+    echo "Copy it to config/env/${dataset}.local.env for private overrides." >&2
+  else
+    echo "Configuration file not found: $config_path" >&2
+    exit 1
+  fi
 fi
 
 set -a
@@ -88,10 +95,14 @@ run_workflow() {
     ablate)
       require_endpoint "vLLM embedding server" \
         "${VLLM_EMBEDDING_BASE_URL:-http://localhost:8001/v1}"
-      require_endpoint "vLLM generation server" \
-        "${VLLM_BASE_URL:-http://localhost:8000/v1}"
-      require_endpoint "vLLM judge server" \
-        "${VLLM_JUDGE_BASE_URL:-http://localhost:8002/v1}"
+      if [[ "$dataset" != "beir-scifact" || " $* " != *" --basic-only "* ]]; then
+        require_endpoint "vLLM generation server" \
+          "${VLLM_BASE_URL:-http://localhost:8000/v1}"
+      fi
+      if [[ "$dataset" != "beir-scifact" && "${RAG_REQUIRE_JUDGE:-true}" == "true" ]]; then
+        require_endpoint "vLLM judge server" \
+          "${VLLM_JUDGE_BASE_URL:-http://localhost:8002/v1}"
+      fi
       ;;
   esac
   "$runtime_python" -m data_sources.orchestration "$dataset" "$@"
@@ -116,7 +127,7 @@ case "$action" in
     run_workflow verify
     ;;
   help|-h|--help)
-    echo "Usage: $0 {financebench|hotpotqa} {bootstrap|download|validate|pilot|ingest|verify|ablate|all}"
+    echo "Usage: $0 {financebench|hotpotqa|beir-scifact|kilt-nq|2wikimultihopqa|finqa} {bootstrap|download|validate|pilot|ingest|verify|ablate|all}"
     ;;
   *)
     echo "Unknown action: $action" >&2

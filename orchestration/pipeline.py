@@ -1,8 +1,8 @@
 """End-to-end pipeline execution."""
 
+import logging
 from collections.abc import Callable
 from contextvars import ContextVar
-import logging
 from time import perf_counter
 from typing import Any
 
@@ -13,7 +13,8 @@ from observability import span
 from orchestration.contracts import PipelineConfig, PipelineRunResult
 from orchestration.query import build_query_plan
 from orchestration.retrieval import RetrievalOptions, RetrievalPipeline
-from usage import UsageCounter, UsageTrackingEmbeddings, track_usage
+from prompt_router import PromptRouteContext, resolve_prompt
+from usage import UsageCounter, UsageTrackingEmbeddings, record_model_response, track_usage
 
 _FOLLOW_UP: ContextVar[Callable[[str], list[Document]] | None] = ContextVar(
     "ragforge_follow_up_retrieval",
@@ -51,6 +52,8 @@ class RagPipeline:
         rewrite_count: int = 4,
         decomposition_count: int = 3,
         max_active_rounds: int = 2,
+        output_instruction: str | None = None,
+        prompt_context: PromptRouteContext | None = None,
     ) -> None:
         self.config = config
         self.environment_id = environment_id
@@ -58,6 +61,8 @@ class RagPipeline:
         self.rewrite_count = rewrite_count
         self.decomposition_count = decomposition_count
         self.max_active_rounds = max_active_rounds
+        self.output_instruction = output_instruction
+        self.prompt_context = prompt_context or PromptRouteContext()
         tracked_embeddings = (
             UsageTrackingEmbeddings(embedding_model)
             if embedding_model is not None
@@ -69,6 +74,7 @@ class RagPipeline:
             retrieval_options,
             llm=llm,
             embedding_model=tracked_embeddings,
+            prompt_context=self.prompt_context,
         )
         # Building the agent graph is invocation-independent, so pay for it
         # once per pipeline rather than once per example.
@@ -78,6 +84,7 @@ class RagPipeline:
             max_retrieval_calls=max_active_rounds,
             enable_active_retrieval=config.active_retrieval,
             retrieve_documents=_dispatch_follow_up if config.active_retrieval else None,
+            prompt_context=self.prompt_context,
         )
 
     def invoke(
@@ -101,6 +108,7 @@ class RagPipeline:
                     llm=self.llm,
                     rewrite_count=self.rewrite_count,
                     decomposition_count=self.decomposition_count,
+                    prompt_context=self.prompt_context,
                 )
             logger.info(
                 "query_plan_ready example_id=%s strategy=%s queries=%d query_text=%s",
@@ -146,7 +154,13 @@ class RagPipeline:
             )
             try:
                 with span("rag.generation", pipeline_id=self.config.pipeline_id):
-                    generation = run_generation_agent(self._agent, question, documents)
+                    generation = run_generation_agent(
+                        self._agent,
+                        question,
+                        documents,
+                        output_instruction=self.output_instruction,
+                        prompt_context=self.prompt_context,
+                    )
             finally:
                 _FOLLOW_UP.reset(follow_up_token)
             usage.record_generation(generation)
@@ -171,3 +185,15 @@ class RagPipeline:
             generation_latency_seconds=generation_latency,
             usage=usage.snapshot(),
         )
+
+    def generate_without_context(self, question: str) -> str:
+        """Produce the paired no-context answer used by utilisation evaluation."""
+        route = resolve_prompt("generation_baseline", self.prompt_context)
+        prompt = (
+            f"SYSTEM\n{route.spec.system_template}\n\nUSER\n"
+            f"{route.spec.render_user(question=question)}"
+        )
+        response = self.llm.invoke(prompt)
+        record_model_response(response)
+        content = getattr(response, "content", response)
+        return str(content)
